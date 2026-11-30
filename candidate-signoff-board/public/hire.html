@@ -63,12 +63,12 @@
         <div><span style="color:var(--muted);">Direct manager</span><br><b id="dManager"></b></div>
         <div><span style="color:var(--muted);">Start date</span><br><b id="dStart"></b> <a href="#" id="changeStartLink" style="font-size:13px;color:var(--link);margin-left:6px;">Change</a><span id="changeStartBox" style="display:none;"><br><input type="date" id="newStartDate" style="font:inherit;padding:4px 6px;margin-top:4px;"> <button type="button" id="saveStartBtn" style="font:inherit;padding:4px 10px;cursor:pointer;">Save</button> <a href="#" id="cancelStartLink" style="font-size:13px;color:var(--muted);">Cancel</a></span></div>
         <div><span style="color:var(--muted);">Current phase</span><br><b id="dPhase"></b></div>
-        <div><span style="color:var(--muted);">Probation ends</span><br><b id="dProbation"></b></div>
+        <div><span style="color:var(--muted);">Probation ends</span><br><b id="dProbation" title="Click to change the date" style="cursor:pointer;" onclick="editHireDate('probationEndDate','Probation end date',hire.probationEndDate)"></b></div>
         <div id="dDecision" style="padding:10px 12px;background:var(--active-bg);border-radius:8px;font-weight:700;"></div>
       </section>
       <section class="side-section">
         <h2 style="margin:0 0 4px;font-size:18px;">After the checklist</h2>
-        <div><span style="color:var(--muted);">Probation evaluation report due</span><br><b id="mEval"></b></div>
+        <div><span style="color:var(--muted);">Probation evaluation report due</span><br><b id="mEval" title="Click to change the date" style="cursor:pointer;" onclick="editHireDate('evalDate','Probation evaluation date',hire.milestones&&hire.milestones.probationEvalDate)"></b></div>
         <div><span style="color:var(--muted);">Joint decision due</span><br><b id="mDecision"></b></div>
         <div>
           <span style="color:var(--muted);">Feedback survey</span><br>
@@ -169,7 +169,7 @@ function renderGroups(){
             <span style="font-size:16px;text-decoration:${it.done ? 'line-through' : 'none'};color:${it.done ? 'var(--muted)' : 'var(--ink)'};">${escapeHtml(it.title)}</span>
           </label>
           <span class="item-who">${escapeHtml(it.who)}</span>
-          <span class="item-due" style="color:${late ? 'var(--overdue-fg)' : 'var(--muted)'};">${formatDate(it.dueDate).replace(/, \d{4}$/, '')}${it.dueNow ? ' (due now)' : ''}</span>
+          <span class="item-due" title="Click to change the date" style="cursor:pointer;color:${late ? 'var(--overdue-fg)' : 'var(--muted)'};" onclick="editDue('${it.id}','${it.dueDate}')">${formatDate(it.dueDate).replace(/, \d{4}$/, '')}${it.dueNow ? ' (due now)' : ''}</span>
           <span class="pill ${pillClass}" style="width:84px;text-align:center;">${status}</span>
           ${emailButtons}
         </div>`;
@@ -215,6 +215,27 @@ function renderHeader(){
   surveyLink.textContent = hire.surveySentAt ? 'Already sent, send again' : 'Send survey';
 
   document.getElementById('notes').value = hire.notes || '';
+}
+
+async function editDue(itemId, current){
+  const v = prompt('New due date (YYYY-MM-DD):', current);
+  if(!v || v === current) return;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){ showToast('Use the format YYYY-MM-DD'); return; }
+  try{
+    const res = await apiFetch('/checklist-items/' + itemId, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dueDate: v }) });
+    if(!res.ok) throw new Error('Request failed: ' + res.status);
+    hire = await res.json(); renderHeader(); renderGroups(); showToast('Due date changed');
+  }catch(e){ showToast('Could not change the date, try again'); }
+}
+async function editHireDate(field, label, current){
+  const v = prompt(label + ' (YYYY-MM-DD):', current || '');
+  if(!v || v === current) return;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){ showToast('Use the format YYYY-MM-DD'); return; }
+  try{
+    const res = await apiFetch('/hires/' + hire.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [field]: v }) });
+    if(!res.ok) throw new Error('Request failed: ' + res.status);
+    hire = await res.json(); renderHeader(); renderGroups(); showToast('Date changed');
+  }catch(e){ showToast('Could not change the date, try again'); }
 }
 
 async function toggleItem(itemId, done){

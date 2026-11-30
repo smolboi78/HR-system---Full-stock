@@ -267,6 +267,10 @@ db.exec(`
 // above. Added after hires already shipped, so it can't be in the CREATE
 // TABLE statement.
 const hiresColumns = db.prepare('PRAGMA table_info(hires)').all().map((c) => c.name);
+if (!hiresColumns.includes('evalDate')) {
+  // Manual override of the probation evaluation date (null = calculated).
+  db.exec('ALTER TABLE hires ADD COLUMN evalDate TEXT');
+}
 if (!hiresColumns.includes('surveySentAt')) {
   db.exec('ALTER TABLE hires ADD COLUMN surveySentAt TEXT');
 }
@@ -584,9 +588,17 @@ function rowToHire(row, items) {
   const done = items.filter((i) => i.done).length;
   const todayIso = new Date().toISOString().slice(0, 10);
   const overdue = items.filter((i) => !i.done && i.dueDate < todayIso).length;
-  const milestones = (row.startDate && row.offerSignedAt)
+  let milestones = (row.startDate && row.offerSignedAt)
     ? computeChecklist(row.startDate, row.offerSignedAt.slice(0, 10), row.arrivalTime).milestones
     : null;
+  // Dates set by hand (e.g. to match the hire's KPI plan) win over the calculated ones.
+  if (milestones) {
+    if (row.probationEndDate) {
+      milestones.probationEndDate = row.probationEndDate;
+      milestones.feedbackSurveyDate = row.probationEndDate;
+    }
+    if (row.evalDate) milestones.probationEvalDate = row.evalDate;
+  }
   return {
     id: row.id,
     candidateId: row.candidateId || null,
@@ -1057,7 +1069,8 @@ app.get('/hires/:id', (req, res) => {
 app.patch('/hires/:id', (req, res) => {
   const hire = db.prepare('SELECT * FROM hires WHERE id = ?').get(req.params.id);
   if (!hire) return res.status(404).json({ error: 'Hire not found' });
-  const { notes, startDate, arrivalTime } = req.body || {};
+  const { notes, startDate, arrivalTime, probationEndDate, evalDate } = req.body || {};
+  const isoDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
   if (notes !== undefined) {
     db.prepare('UPDATE hires SET notes = ? WHERE id = ?').run(notes ? String(notes) : null, hire.id);
   }
@@ -1080,6 +1093,17 @@ app.patch('/hires/:id', (req, res) => {
     for (const item of items) {
       updItem.run(item.dueDate, item.dueNow ? 1 : 0, JSON.stringify(item.emails), hire.id, item.n);
     }
+    // A new start date resets any hand-set evaluation date.
+    db.prepare('UPDATE hires SET evalDate = NULL WHERE id = ?').run(hire.id);
+  }
+  // Set the probation end and evaluation dates by hand (e.g. to match the KPI plan).
+  if (probationEndDate !== undefined) {
+    if (!isoDate(probationEndDate)) return res.status(400).json({ error: 'probationEndDate must be YYYY-MM-DD.' });
+    db.prepare('UPDATE hires SET probationEndDate = ? WHERE id = ?').run(probationEndDate, hire.id);
+  }
+  if (evalDate !== undefined) {
+    if (evalDate !== null && !isoDate(evalDate)) return res.status(400).json({ error: 'evalDate must be YYYY-MM-DD.' });
+    db.prepare('UPDATE hires SET evalDate = ? WHERE id = ?').run(evalDate, hire.id);
   }
   const updated = db.prepare('SELECT * FROM hires WHERE id = ?').get(hire.id);
   res.json(rowToHire(updated, getChecklistItems(hire.id)));
@@ -1189,12 +1213,20 @@ app.patch('/checklist-items/:id', (req, res) => {
   }
 
   const body = req.body || {};
-  const actor = NOTE_AUTHORS.includes(body.actor) ? body.actor : 'HR';
-  const done = !!body.done;
-  const now = new Date().toISOString();
-
-  db.prepare('UPDATE checklist_items SET done = ?, doneAt = ?, doneBy = ? WHERE id = ?')
-    .run(done ? 1 : 0, done ? now : null, done ? actor : null, item.id);
+  // Change an item's due date by hand (e.g. check-ins to match the KPI plan).
+  if (body.dueDate !== undefined) {
+    if (typeof body.dueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.dueDate)) {
+      return res.status(400).json({ error: 'dueDate must be YYYY-MM-DD.' });
+    }
+    db.prepare('UPDATE checklist_items SET dueDate = ?, dueNow = 0 WHERE id = ?').run(body.dueDate, item.id);
+  }
+  if (body.done !== undefined) {
+    const actor = NOTE_AUTHORS.includes(body.actor) ? body.actor : 'HR';
+    const done = !!body.done;
+    const now = new Date().toISOString();
+    db.prepare('UPDATE checklist_items SET done = ?, doneAt = ?, doneBy = ? WHERE id = ?')
+      .run(done ? 1 : 0, done ? now : null, done ? actor : null, item.id);
+  }
 
   const updated = db.prepare('SELECT * FROM hires WHERE id = ?').get(item.hireId);
   res.json(rowToHire(updated, getChecklistItems(item.hireId)));
