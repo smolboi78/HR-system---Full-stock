@@ -402,7 +402,7 @@
       field('phone', 'Phone', c.phone, 'tel') + field('email', 'Email', c.email, 'email') +
       field('linkedinUrl', 'LinkedIn link', c.linkedinUrl, 'url', true) +
       field('package', 'Package (current or expected)', c.package, 'text', true) +
-      '<div class="f wide"><label for="f-decision">Comment: Hesham\'s scorecard notes (start with Shortlisted. or Rejected.)</label><textarea id="f-decision" name="decision">' + esc(c.decision || '') + '</textarea></div>' +
+      '<div class="f wide"><label for="f-decision">Comment: Hesham\'s scorecard notes, as written</label><textarea id="f-decision" name="decision">' + esc(c.decision || '') + '</textarea></div>' +
       '<div class="f wide"><label for="f-notes">Notes</label><textarea id="f-notes" name="notes">' + esc(c.notes || '') + '</textarea></div>' +
       fileField('cv', 'CV', c.hasCv ? c.cvFileName : '') + fileField('report', 'Scorecard report (PDF)', c.hasReport ? c.reportFileName : '') +
       '</div><div><div class="cardhead" style="margin-bottom:10px"><h3>Interviewer scores</h3><button type="button" class="btn small ghost" data-a="add-eval">+ Add interviewer</button></div>' +
@@ -497,8 +497,7 @@
     if (a === 'reject') {
       var rc = candById(id);
       if (!rc || !confirmText('Reject ' + rc.name + '? They will move from Shortlisted to Rejected.')) return;
-      var dec = String(rc.decision || '').replace(/^\s*Shortlisted\.?\s*/i, '');
-      var body = { stage: rc.interviewDateTime || (rc.evaluations || []).length ? 'rejected_after' : 'rejected_before', decision: 'Rejected. ' + dec };
+      var body = { stage: rc.interviewDateTime || (rc.evaluations || []).length ? 'rejected_after' : 'rejected_before' };
       api('PATCH', '/api/candidates/' + id, body).then(function () { toast(rc.name + ' moved to Rejected'); load(); }).catch(function (err) { toast(err.message); });
       return;
     }
