@@ -236,8 +236,8 @@
     var canDrag = ranking && list.length > 1;
     var h = '<tr><td colspan="6" class="panelcell"><div class="panel"><div class="ph"><h3>' + esc(col.label + ' · ' + j.title + ' (' + list.length + ')') + '</h3><div class="tabs">';
     if (isAdmin()) h += '<button class="btn small" data-a="new-cand" data-id="' + j.id + '">+ Add candidate</button>';
-    h += '<button class="btn small ghost" data-a="close">Close</button></div></div><div class="list"><div class="tablebox"><div style="min-width:820px">' +
-      '<div class="lrow hdr"><span>Name</span><span>Interview date</span><span>Technical</span><span>Behavioral</span><span>Comment</span><span></span></div><div class="lscroll">';
+    h += '<button class="btn small ghost" data-a="close">Close</button></div></div><div class="list"><div class="tablebox"><div style="min-width:1000px">' +
+      '<div class="lrow hdr"><span>Name</span><span>Interview date</span><span>Technical</span><span>Behavioral</span><span>Package</span><span>Comment</span><span></span></div><div class="lscroll">';
     if (!list.length) h += '<div class="empty">No candidates here yet.</div>';
     list.forEach(function (c, idx) {
       var pe = primaryEval(c);
@@ -255,6 +255,7 @@
         '<span>' + (c.interviewDateTime ? fmtDate(c.interviewDateTime) : '<span class="muted">Not interviewed</span>') + '</span>' +
         '<span>' + rawScore(pe && pe.techScore, pe && pe.techMax) + '</span>' +
         '<span>' + rawScore(pe && pe.behScore, pe && pe.behMax) + '</span>' +
+        '<span class="pkg">' + (c.package ? esc(c.package) : '<span class="muted">-</span>') + '</span>' +
         '<span class="cmt" title="' + esc(c.decision || '') + '">' + (c.decision ? esc(c.decision) : '<span class="muted">-</span>') + '</span>' +
         '<span class="acts">' + (ranking && isAdmin() ? '<button class="rejbtn" data-a="reject" data-id="' + c.id + '">Reject</button>' : '') +
         (col.key === 'all' && isAdmin() ? '<button class="rejbtn" data-a="delete-cand" data-id="' + c.id + '" aria-label="Delete ' + esc(c.name) + '">Delete</button>' : '') +
@@ -278,7 +279,7 @@
       '<div class="m">' + esc(j.title || '') + ' · ' + esc(STAGE_LABEL[c.stage]) + (c.interviewDateTime ? ' · Interviewed ' + fmtDate(c.interviewDateTime) : '') + '</div></div>' +
       '<button class="x" data-a="close-modal" aria-label="Close">' + XICON + '</button></div><div class="dbody">';
 
-    if (c.decision) h += '<div class="decision"><div class="l">' + esc(c.primaryInterviewer || 'Hesham') + '\'s decision</div>' + esc(c.decision) + '</div>';
+    if (c.decision) h += '<div class="decision"><div class="l">' + esc(c.primaryInterviewer || 'Hesham') + '\'s comments</div>' + esc(c.decision) + '</div>';
 
     if (ev.length) {
       var hp = primaryEval(c);
@@ -306,7 +307,7 @@
       (c.linkedinUrl ? '<a class="btn ghost" href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener">LinkedIn</a>' : '') + '</div>';
 
     h += '<div class="facts">' +
-      fact('Source', c.source === 'messaged' ? 'Messaged' : 'Applied') + fact('Phone', c.phone) + fact('Email', c.email) + '</div>';
+      fact('Source', c.source === 'messaged' ? 'Messaged' : 'Applied') + fact('Package', c.package) + fact('Phone', c.phone) + fact('Email', c.email) + '</div>';
     if (c.notes) h += '<div><h3 style="margin-bottom:8px">Notes</h3><div class="notes">' + esc(c.notes) + '</div></div>';
     h += '</div>';
     if (isAdmin()) h += '<div class="dfoot"><span></span><div class="r"><button class="btn" data-a="edit-cand" data-id="' + c.id + '">Edit candidate</button></div></div>';
@@ -400,7 +401,8 @@
       sel('rowColor', 'Row colour', c.rowColor || '', [['', 'Automatic (from Hesham\'s score)'], ['g', 'Green'], ['y', 'Yellow'], ['r', 'Red']]) +
       field('phone', 'Phone', c.phone, 'tel') + field('email', 'Email', c.email, 'email') +
       field('linkedinUrl', 'LinkedIn link', c.linkedinUrl, 'url', true) +
-      '<div class="f wide"><label for="f-decision">Hesham\'s decision (shown as the comment)</label><textarea id="f-decision" name="decision">' + esc(c.decision || '') + '</textarea></div>' +
+      field('package', 'Package (current or expected)', c.package, 'text', true) +
+      '<div class="f wide"><label for="f-decision">Comment: Hesham\'s scorecard notes (start with Shortlisted. or Rejected.)</label><textarea id="f-decision" name="decision">' + esc(c.decision || '') + '</textarea></div>' +
       '<div class="f wide"><label for="f-notes">Notes</label><textarea id="f-notes" name="notes">' + esc(c.notes || '') + '</textarea></div>' +
       fileField('cv', 'CV', c.hasCv ? c.cvFileName : '') + fileField('report', 'Scorecard report (PDF)', c.hasReport ? c.reportFileName : '') +
       '</div><div><div class="cardhead" style="margin-bottom:10px"><h3>Interviewer scores</h3><button type="button" class="btn small ghost" data-a="add-eval">+ Add interviewer</button></div>' +
@@ -414,7 +416,7 @@
       e.preventDefault();
       var g = function (n) { var el = form.elements[n]; return el ? el.value : ''; };
       var body = {};
-      ['name', 'jobId', 'source', 'stage', 'interviewDateTime', 'primaryInterviewer', 'rowColor', 'phone', 'email', 'linkedinUrl', 'decision', 'notes'].forEach(function (k) { body[k] = g(k); });
+      ['name', 'jobId', 'source', 'stage', 'interviewDateTime', 'primaryInterviewer', 'rowColor', 'package', 'phone', 'email', 'linkedinUrl', 'decision', 'notes'].forEach(function (k) { body[k] = g(k); });
       body.evaluations = Array.prototype.map.call(form.querySelectorAll('.evrow'), function (r) {
         var q = function (n) { return r.querySelector('[data-f="' + n + '"]').value; };
         return { interviewer: q('interviewer'), sheet: q('sheet'), techScore: q('techScore'), techMax: q('techMax'), behScore: q('behScore'), behMax: q('behMax'), comment: q('comment') };

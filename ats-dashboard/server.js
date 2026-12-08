@@ -80,6 +80,7 @@ db.exec(`
 const candCols = db.prepare('PRAGMA table_info(candidates)').all().map((c) => c.name);
 if (!candCols.includes('shortlistRank')) db.exec('ALTER TABLE candidates ADD COLUMN shortlistRank INTEGER');
 if (!candCols.includes('rowColor')) db.exec('ALTER TABLE candidates ADD COLUMN rowColor TEXT');
+if (!candCols.includes('package')) db.exec('ALTER TABLE candidates ADD COLUMN package TEXT');
 
 const now = () => new Date().toISOString();
 const newId = () => crypto.randomUUID();
@@ -92,7 +93,7 @@ const num = (v) => {
 
 const JOB_COLS = 'id, title, department, location, hiringManager, dateOpened, status, archived, createdAt, updatedAt';
 const CAND_COLS = `id, jobId, name, phone, email, source, linkedinUrl, notes, stage, interviewDateTime, decision,
-  primaryInterviewer, shortlistRank, rowColor, cvFileName, reportFileName, archived, createdAt, updatedAt,
+  primaryInterviewer, shortlistRank, rowColor, package, cvFileName, reportFileName, archived, createdAt, updatedAt,
   (cvBase64 IS NOT NULL) AS hasCv, (reportBase64 IS NOT NULL) AS hasReport`;
 
 function jobOut(r) {
@@ -233,6 +234,7 @@ app.post('/api/candidates', (req, res) => {
     id, b.jobId, name, str(b.phone), str(b.email), SOURCES.includes(b.source) ? b.source : 'applied',
     str(b.linkedinUrl), str(b.notes), STAGES.includes(b.stage) ? b.stage : 'applied', str(b.interviewDateTime),
     str(b.decision), str(b.primaryInterviewer) || 'Hesham', cv.name, cv.data, report.name, report.data, t, t);
+  if ('package' in b) db.prepare('UPDATE candidates SET package = ? WHERE id = ?').run(str(b.package), id);
   if (Array.isArray(b.evaluations)) replaceEvaluations(id, b.evaluations);
   res.status(201).json(getCandidate(id));
 });
@@ -268,6 +270,8 @@ app.patch('/api/candidates/:id', (req, res) => {
     decision=?, primaryInterviewer=?, cvFileName=?, cvBase64=?, reportFileName=?, reportBase64=?, archived=?, updatedAt=? WHERE id=?`).run(
     next.jobId, next.name, next.phone, next.email, next.source, next.linkedinUrl, next.notes, next.stage, next.interviewDateTime,
     next.decision, next.primaryInterviewer, next.cvFileName, next.cvBase64, next.reportFileName, next.reportBase64, next.archived, now(), cur.id);
+  // Current or expected package, free text (e.g. "65k net", "180k + company car").
+  if ('package' in b) db.prepare('UPDATE candidates SET package = ? WHERE id = ?').run(str(b.package), cur.id);
   // Manual row colour: 'g' | 'y' | 'r', or empty for automatic (from Hesham's scores).
   if ('rowColor' in b) {
     const rc = ['g', 'y', 'r'].includes(b.rowColor) ? b.rowColor : null;
