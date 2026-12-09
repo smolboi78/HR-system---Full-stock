@@ -81,6 +81,23 @@ const candCols = db.prepare('PRAGMA table_info(candidates)').all().map((c) => c.
 if (!candCols.includes('shortlistRank')) db.exec('ALTER TABLE candidates ADD COLUMN shortlistRank INTEGER');
 if (!candCols.includes('rowColor')) db.exec('ALTER TABLE candidates ADD COLUMN rowColor TEXT');
 if (!candCols.includes('package')) db.exec('ALTER TABLE candidates ADD COLUMN package TEXT');
+if (!candCols.includes('lastPosition')) db.exec('ALTER TABLE candidates ADD COLUMN lastPosition TEXT');
+if (!candCols.includes('lastCompany')) db.exec('ALTER TABLE candidates ADD COLUMN lastCompany TEXT');
+
+// Interviews held before (or outside) the job pipeline, for the Interviews log.
+// Candidates in the pipeline who have an interview date show in the log on their own.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS past_interviews (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    lastPosition TEXT,
+    lastCompany TEXT,
+    vacancy TEXT,
+    interviewDate TEXT,
+    createdAt TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+  );
+`);
 
 const now = () => new Date().toISOString();
 const newId = () => crypto.randomUUID();
@@ -93,7 +110,7 @@ const num = (v) => {
 
 const JOB_COLS = 'id, title, department, location, hiringManager, dateOpened, status, archived, createdAt, updatedAt';
 const CAND_COLS = `id, jobId, name, phone, email, source, linkedinUrl, notes, stage, interviewDateTime, decision,
-  primaryInterviewer, shortlistRank, rowColor, package, cvFileName, reportFileName, archived, createdAt, updatedAt,
+  primaryInterviewer, shortlistRank, rowColor, package, lastPosition, lastCompany, cvFileName, reportFileName, archived, createdAt, updatedAt,
   (cvBase64 IS NOT NULL) AS hasCv, (reportBase64 IS NOT NULL) AS hasReport`;
 
 function jobOut(r) {
@@ -117,6 +134,12 @@ function cleanFile(name, dataUrl) {
   const s = String(dataUrl);
   if (!/^data:[\w.+/-]+;base64,/.test(s)) throw new Error('Files must be sent as a base64 data URL.');
   return { name: str(name) || 'file.pdf', data: s };
+}
+
+// Last position and company, shown in the Interviews log.
+function setLastJob(id, b) {
+  if ('lastPosition' in b) db.prepare('UPDATE candidates SET lastPosition = ? WHERE id = ?').run(str(b.lastPosition), id);
+  if ('lastCompany' in b) db.prepare('UPDATE candidates SET lastCompany = ? WHERE id = ?').run(str(b.lastCompany), id);
 }
 
 function replaceEvaluations(candidateId, list) {
@@ -165,7 +188,42 @@ app.get('/api/data', (req, res) => {
   const evals = db.prepare('SELECT * FROM evaluations ORDER BY position, rowid').all();
   const byCand = {};
   evals.forEach((e) => { (byCand[e.candidateId] = byCand[e.candidateId] || []).push(e); });
-  res.json({ role: req.role, jobs, candidates: cands.map((c) => candOut(c, byCand[c.id])) });
+  const pastInterviews = db.prepare(`SELECT ${PAST_COLS} FROM past_interviews ORDER BY interviewDate, createdAt`).all();
+  res.json({ role: req.role, jobs, candidates: cands.map((c) => candOut(c, byCand[c.id])), pastInterviews });
+});
+
+// ---- Interviews log: past interviews kept outside the job pipeline ----
+const PAST_COLS = 'id, name, lastPosition, lastCompany, vacancy, interviewDate, createdAt, updatedAt';
+const PAST_FIELDS = ['name', 'lastPosition', 'lastCompany', 'vacancy', 'interviewDate'];
+const getPast = (id) => db.prepare(`SELECT ${PAST_COLS} FROM past_interviews WHERE id = ?`).get(id);
+
+app.get('/api/past-interviews', (req, res) => {
+  res.json(db.prepare(`SELECT ${PAST_COLS} FROM past_interviews ORDER BY interviewDate, createdAt`).all());
+});
+app.post('/api/past-interviews', (req, res) => {
+  const b = req.body || {};
+  if (!str(b.name)) return res.status(400).json({ error: 'Name is required.' });
+  const t = now();
+  const id = newId();
+  db.prepare(`INSERT INTO past_interviews (id, name, lastPosition, lastCompany, vacancy, interviewDate, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, str(b.name), str(b.lastPosition), str(b.lastCompany), str(b.vacancy), str(b.interviewDate), t, t);
+  res.status(201).json(getPast(id));
+});
+app.patch('/api/past-interviews/:id', (req, res) => {
+  const cur = getPast(req.params.id);
+  if (!cur) return res.status(404).json({ error: 'Interview not found.' });
+  const b = req.body || {};
+  const next = { ...cur };
+  PAST_FIELDS.forEach((k) => { if (k in b) next[k] = str(b[k]); });
+  if (!next.name) return res.status(400).json({ error: 'Name is required.' });
+  db.prepare('UPDATE past_interviews SET name=?, lastPosition=?, lastCompany=?, vacancy=?, interviewDate=?, updatedAt=? WHERE id=?')
+    .run(next.name, next.lastPosition, next.lastCompany, next.vacancy, next.interviewDate, now(), cur.id);
+  res.json(getPast(cur.id));
+});
+app.delete('/api/past-interviews/:id', (req, res) => {
+  if (!getPast(req.params.id)) return res.status(404).json({ error: 'Interview not found.' });
+  db.prepare('DELETE FROM past_interviews WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
 });
 
 // ---- Jobs ----
@@ -235,6 +293,7 @@ app.post('/api/candidates', (req, res) => {
     str(b.linkedinUrl), str(b.notes), STAGES.includes(b.stage) ? b.stage : 'applied', str(b.interviewDateTime),
     str(b.decision), str(b.primaryInterviewer) || 'Hesham', cv.name, cv.data, report.name, report.data, t, t);
   if ('package' in b) db.prepare('UPDATE candidates SET package = ? WHERE id = ?').run(str(b.package), id);
+  setLastJob(id, b);
   if (Array.isArray(b.evaluations)) replaceEvaluations(id, b.evaluations);
   res.status(201).json(getCandidate(id));
 });
@@ -272,6 +331,7 @@ app.patch('/api/candidates/:id', (req, res) => {
     next.decision, next.primaryInterviewer, next.cvFileName, next.cvBase64, next.reportFileName, next.reportBase64, next.archived, now(), cur.id);
   // Current or expected package, free text (e.g. "65k net", "180k + company car").
   if ('package' in b) db.prepare('UPDATE candidates SET package = ? WHERE id = ?').run(str(b.package), cur.id);
+  setLastJob(cur.id, b);
   // Manual row colour: 'g' | 'y' | 'r', or empty for automatic (from Hesham's scores).
   if ('rowColor' in b) {
     const rc = ['g', 'y', 'r'].includes(b.rowColor) ? b.rowColor : null;

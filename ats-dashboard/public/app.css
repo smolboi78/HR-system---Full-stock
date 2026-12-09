@@ -175,3 +175,14 @@ td.panelcell{padding:0 0 14px !important;background:#F0FAFE}
 .lrow.band-y{background:#FFF6D1;box-shadow:inset 5px 0 0 #D9A900}
 .lrow.band-r{background:#FDE7E5;box-shadow:inset 5px 0 0 #D64541}
 .rawpts{font-weight:700}
+
+/* View switch and interviews log */
+.views{display:flex;gap:4px;padding:4px;background:#fff;border:1px solid var(--line);border-radius:12px;align-self:flex-start}
+.vtab{height:40px;padding:0 18px;border:0;border-radius:9px;background:none;font-weight:600;color:var(--soft)}
+.vtab[aria-pressed="true"]{background:var(--ink);color:#fff}
+.search{height:44px;min-width:260px;padding:0 14px;border:1px solid var(--field);border-radius:10px;background:#fff}
+table.ilog td{vertical-align:top}
+table.ilog td.num{font-weight:700;color:var(--muted)}
+table.ilog td.r{text-align:right;white-space:nowrap}
+.linkbtn.danger{color:#9B1C1C}
+@media (max-width:700px){.search{min-width:0;width:100%}}

@@ -44,7 +44,7 @@
     return rankSort(candsFor(jobId).filter(COLS[2].test)).map(function (c) { return c.id; });
   }
 
-  var state = { role: null, jobs: [], candidates: [], filter: 'all', open: null };
+  var state = { role: null, jobs: [], candidates: [], pastInterviews: [], filter: 'all', open: null, view: 'jobs', q: '' };
   var app = document.getElementById('app');
   var modal = document.getElementById('modal');
 
@@ -138,13 +138,25 @@
   // ---------- data ----------
   function load() {
     return api('GET', '/api/data').then(function (d) {
-      state.role = d.role; state.jobs = d.jobs; state.candidates = d.candidates;
+      state.role = d.role; state.jobs = d.jobs; state.candidates = d.candidates; state.pastInterviews = d.pastInterviews || [];
       render();
     }).catch(function (e) { if (e.message !== 'unauthorized') app.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; });
   }
 
   // ---------- dashboard ----------
+  function viewTabs() {
+    return '<nav class="views" aria-label="Views">' +
+      '<button class="vtab" data-a="view" data-v="jobs" aria-pressed="' + (state.view === 'jobs') + '">Jobs</button>' +
+      '<button class="vtab" data-a="view" data-v="interviews" aria-pressed="' + (state.view === 'interviews') + '">Interviews</button></nav>';
+  }
+  function headActions() {
+    var h = '<div class="actions">';
+    if (isAdmin()) h += state.view === 'jobs' ? '<button class="btn" data-a="new-job">+ New job</button>' : '<button class="btn" data-a="new-past">+ Add past interview</button>';
+    else h += '<span class="pill view">View only</span>';
+    return h + '<button class="btn ghost" data-a="sign-out">Sign out</button></div>';
+  }
   function render() {
+    if (state.view === 'interviews') return renderInterviews();
     var jobs = state.jobs;
     var all = state.candidates;
     var cnt = function (t) { return all.filter(t).length; };
@@ -155,11 +167,8 @@
     var onHold = jobs.filter(function (j) { return j.status === 'on_hold'; }).length;
 
     var h = '';
-    h += '<header class="head"><div><h1>Recruitment overview</h1><p>Click any number in the table to see the candidates behind it.</p></div><div class="actions">';
-    if (isAdmin()) h += '<button class="btn" data-a="new-job">+ New job</button>';
-    else h += '<span class="pill view">View only</span>';
-    h += '<button class="btn ghost" data-a="sign-out">Sign out</button>';
-    h += '</div></header>';
+    h += '<header class="head"><div><h1>Recruitment overview</h1><p>Click any number in the table to see the candidates behind it.</p></div>' + headActions() + '</header>';
+    h += viewTabs();
 
     h += '<section class="kpis" aria-label="Summary">' +
       kpi('Open jobs', openJobs, jobs.length + (jobs.length === 1 ? ' job' : ' jobs') + ' in total, ' + onHold + ' on hold') +
@@ -267,6 +276,116 @@
     return h;
   }
 
+  // ---------- interviews log ----------
+  var INTERVIEWED = ['interviewed', 'shortlisted', 'rejected_after'];
+  function dayOf(v) { return v ? String(v).slice(0, 10) : ''; }
+  // Every interview held: past interviews kept outside the pipeline, plus pipeline
+  // candidates who have been interviewed (date set, not in the future). Oldest first.
+  function interviewRows() {
+    var today = new Date().toISOString().slice(0, 10);
+    var rows = state.pastInterviews.map(function (p) {
+      return { kind: 'past', id: p.id, name: p.name, lastPosition: p.lastPosition, lastCompany: p.lastCompany, vacancy: p.vacancy, date: dayOf(p.interviewDate) };
+    });
+    state.candidates.forEach(function (c) {
+      var d = dayOf(c.interviewDateTime);
+      if (!d || d > today || INTERVIEWED.indexOf(c.stage) === -1) return;
+      var j = jobById(c.jobId) || {};
+      rows.push({ kind: 'cand', id: c.id, name: c.name, lastPosition: c.lastPosition, lastCompany: c.lastCompany, vacancy: j.title, date: d });
+    });
+    return rows.sort(function (a, b) { return (a.date || '9').localeCompare(b.date || '9') || String(a.name).localeCompare(String(b.name)); });
+  }
+  function fmtDay(d) {
+    if (!d) return '';
+    var x = new Date(d + 'T00:00:00');
+    return isNaN(x) ? esc(d) : x.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function renderInterviews() {
+    var all = interviewRows();
+    all.forEach(function (r, i) { r.n = i + 1; });
+    var q = state.q.trim().toLowerCase();
+    var shown = !q ? all : all.filter(function (r) {
+      return [r.name, r.lastPosition, r.lastCompany, r.vacancy].join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+    var vacancies = {};
+    all.forEach(function (r) { if (r.vacancy) vacancies[r.vacancy] = 1; });
+    var first = all.length ? fmtDay(all[0].date) : '';
+    var h = '<header class="head"><div><h1>Interviews</h1><p>Every interview held, oldest first. Candidates interviewed in the pipeline are added automatically.</p></div>' + headActions() + '</header>';
+    h += viewTabs();
+    h += '<section class="kpis" aria-label="Summary">' +
+      kpi('Interviews held', all.length, first ? 'since ' + first : 'None yet') +
+      kpi('Vacancies', Object.keys(vacancies).length, 'roles interviewed for') + '</section>';
+    h += '<section class="card" aria-label="Interviews"><div class="cardhead"><h2>Interview log</h2><div class="tabs">' +
+      '<label class="sr" for="iq">Search interviews</label><input id="iq" class="search" type="search" placeholder="Search name, company, vacancy" value="' + esc(state.q) + '" data-a-input="iq">' +
+      '<button class="btn ghost" data-a="export">Download Excel</button></div></div>';
+    if (!all.length) {
+      h += '<p class="empty">No interviews yet.</p>';
+    } else if (!shown.length) {
+      h += '<p class="empty">No interviews match "' + esc(state.q) + '".</p>';
+    } else {
+      h += '<div class="tablebox"><table class="jobs ilog"><thead><tr><th scope="col" class="c" style="width:56px">#</th><th scope="col">Name</th><th scope="col">Last position</th><th scope="col">Last company</th><th scope="col">Vacancy applied for</th><th scope="col" style="width:130px">Interview date</th>' +
+        (isAdmin() ? '<th scope="col" style="width:120px"><span class="sr">Actions</span></th>' : '') + '</tr></thead><tbody>';
+      shown.forEach(function (r) {
+        h += '<tr><td class="c num">' + r.n + '</td><td><div class="jt">' + esc(r.name) + '</div></td>' +
+          '<td>' + (r.lastPosition ? esc(r.lastPosition) : '<span class="muted">-</span>') + '</td>' +
+          '<td>' + (r.lastCompany ? esc(r.lastCompany) : '<span class="muted">-</span>') + '</td>' +
+          '<td>' + (r.vacancy ? esc(r.vacancy) : '<span class="muted">-</span>') + '</td>' +
+          '<td>' + (r.date ? fmtDay(r.date) : '<span class="muted">-</span>') + '</td>';
+        if (isAdmin()) {
+          h += '<td class="r">' + (r.kind === 'past'
+            ? '<button class="linkbtn" data-a="edit-past" data-id="' + r.id + '">Edit</button> <button class="linkbtn danger" data-a="del-past" data-id="' + r.id + '">Delete</button>'
+            : '<button class="linkbtn" data-a="more" data-id="' + r.id + '">Open</button>') + '</td>';
+        }
+        h += '</tr>';
+      });
+      h += '</tbody></table></div>';
+    }
+    h += '</section>';
+    var hadFocus = document.activeElement && document.activeElement.id === 'iq';
+    app.innerHTML = h;
+    if (hadFocus) { var inp = document.getElementById('iq'); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  }
+  // Excel opens this directly (UTF-8 CSV with BOM so Arabic and accents survive).
+  function exportInterviews() {
+    var cell = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var lines = [['#', 'Name', 'Last position', 'Last company', 'Vacancy applied for', 'Interview date'].join(',')];
+    interviewRows().forEach(function (r, i) {
+      lines.push([i + 1, r.name, r.lastPosition, r.lastCompany, r.vacancy, r.date].map(cell).join(','));
+    });
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'Fullstock Interviews ' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function openPastForm(id) {
+    var p = id ? state.pastInterviews.filter(function (x) { return x.id === id; })[0] : {};
+    if (!p) return;
+    var titles = {};
+    state.jobs.forEach(function (j) { titles[j.title] = 1; });
+    state.pastInterviews.forEach(function (x) { if (x.vacancy) titles[x.vacancy] = 1; });
+    var h = '<div class="overlay" data-a="overlay"><form class="dialog narrow" id="pastform" role="dialog" aria-modal="true" aria-label="Past interview">' +
+      '<div class="dhead"><div><div class="k">' + (id ? 'Edit interview' : 'Past interview') + '</div><h2>' + esc(id ? p.name : 'Add a past interview') + '</h2></div>' +
+      '<button type="button" class="x" data-a="close-modal" aria-label="Close">' + XICON + '</button></div>' +
+      '<div class="dbody"><div class="form">' +
+      field('name', 'Full name', p.name, 'text', true, true) +
+      field('lastPosition', 'Last position', p.lastPosition) + field('lastCompany', 'Last company', p.lastCompany) +
+      '<div class="f"><label for="f-vacancy">Vacancy applied for</label><input id="f-vacancy" name="vacancy" list="vac-list" value="' + esc(p.vacancy || '') + '"><datalist id="vac-list">' +
+      Object.keys(titles).sort().map(function (t) { return '<option value="' + esc(t) + '">'; }).join('') + '</datalist></div>' +
+      field('interviewDate', 'Interview date', dayOf(p.interviewDate), 'date') +
+      '</div><div class="err" id="ferr"></div></div>' +
+      '<div class="dfoot"><span></span><div class="r"><button type="button" class="btn ghost" data-a="close-modal">Cancel</button><button class="btn" type="submit">Save interview</button></div></div></form></div>';
+    modal.innerHTML = h;
+    document.getElementById('pastform').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var body = {};
+      new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+      var btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+      (id ? api('PATCH', '/api/past-interviews/' + id, body) : api('POST', '/api/past-interviews', body)).then(function () {
+        modal.innerHTML = ''; toast('Interview saved'); return load();
+      }).catch(function (err) { btn.disabled = false; document.getElementById('ferr').textContent = err.message; });
+    });
+  }
+
   // ---------- candidate detail ("More") ----------
   function openDetail(id) {
     var c = candById(id);
@@ -307,7 +426,7 @@
       (c.linkedinUrl ? '<a class="btn ghost" href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener">LinkedIn</a>' : '') + '</div>';
 
     h += '<div class="facts">' +
-      fact('Source', c.source === 'messaged' ? 'Messaged' : 'Applied') + fact('Package', c.package) + fact('Phone', c.phone) + fact('Email', c.email) + '</div>';
+      fact('Source', c.source === 'messaged' ? 'Messaged' : 'Applied') + fact('Last position', c.lastPosition) + fact('Last company', c.lastCompany) + fact('Package', c.package) + fact('Phone', c.phone) + fact('Email', c.email) + '</div>';
     if (c.notes) h += '<div><h3 style="margin-bottom:8px">Notes</h3><div class="notes">' + esc(c.notes) + '</div></div>';
     h += '</div>';
     if (isAdmin()) h += '<div class="dfoot"><span></span><div class="r"><button class="btn" data-a="edit-cand" data-id="' + c.id + '">Edit candidate</button></div></div>';
@@ -401,6 +520,7 @@
       sel('rowColor', 'Row colour', c.rowColor || '', [['', 'Automatic (from Hesham\'s score)'], ['g', 'Green'], ['y', 'Yellow'], ['r', 'Red']]) +
       field('phone', 'Phone', c.phone, 'tel') + field('email', 'Email', c.email, 'email') +
       field('linkedinUrl', 'LinkedIn link', c.linkedinUrl, 'url', true) +
+      field('lastPosition', 'Last position', c.lastPosition) + field('lastCompany', 'Last company', c.lastCompany) +
       field('package', 'Package (current or expected)', c.package, 'text', true) +
       '<div class="f wide"><label for="f-decision">Comment: Hesham\'s scorecard notes, as written</label><textarea id="f-decision" name="decision">' + esc(c.decision || '') + '</textarea></div>' +
       '<div class="f wide"><label for="f-notes">Notes</label><textarea id="f-notes" name="notes">' + esc(c.notes || '') + '</textarea></div>' +
@@ -416,7 +536,7 @@
       e.preventDefault();
       var g = function (n) { var el = form.elements[n]; return el ? el.value : ''; };
       var body = {};
-      ['name', 'jobId', 'source', 'stage', 'interviewDateTime', 'primaryInterviewer', 'rowColor', 'package', 'phone', 'email', 'linkedinUrl', 'decision', 'notes'].forEach(function (k) { body[k] = g(k); });
+      ['name', 'jobId', 'source', 'stage', 'interviewDateTime', 'primaryInterviewer', 'rowColor', 'lastPosition', 'lastCompany', 'package', 'phone', 'email', 'linkedinUrl', 'decision', 'notes'].forEach(function (k) { body[k] = g(k); });
       body.evaluations = Array.prototype.map.call(form.querySelectorAll('.evrow'), function (r) {
         var q = function (n) { return r.querySelector('[data-f="' + n + '"]').value; };
         return { interviewer: q('interviewer'), sheet: q('sheet'), techScore: q('techScore'), techMax: q('techMax'), behScore: q('behScore'), behMax: q('behMax'), comment: q('comment') };
@@ -467,6 +587,8 @@
     if (a === 'overlay') { if (e.target === t) modal.innerHTML = ''; return; }
     if (a === 'close-modal') { modal.innerHTML = ''; return; }
     if (a === 'filter') { state.filter = t.getAttribute('data-v'); render(); return; }
+    if (a === 'view') { state.view = t.getAttribute('data-v'); state.open = null; render(); return; }
+    if (a === 'export') { exportInterviews(); return; }
     if (a === 'cell') {
       var col = t.getAttribute('data-col');
       state.open = (state.open && state.open.job === id && state.open.col === col) ? null : { job: id, col: col };
@@ -499,6 +621,14 @@
       if (!rc || !confirmText('Reject ' + rc.name + '? They will move from Shortlisted to Rejected.')) return;
       var body = { stage: rc.interviewDateTime || (rc.evaluations || []).length ? 'rejected_after' : 'rejected_before' };
       api('PATCH', '/api/candidates/' + id, body).then(function () { toast(rc.name + ' moved to Rejected'); load(); }).catch(function (err) { toast(err.message); });
+      return;
+    }
+    if (a === 'new-past') { openPastForm(null); return; }
+    if (a === 'edit-past') { openPastForm(id); return; }
+    if (a === 'del-past') {
+      var dp = state.pastInterviews.filter(function (x) { return x.id === id; })[0];
+      if (!dp || !confirmText('Delete the interview record for ' + dp.name + '? This cannot be undone.')) return;
+      api('DELETE', '/api/past-interviews/' + id).then(function () { toast('Interview deleted'); load(); }).catch(function (err) { toast(err.message); });
       return;
     }
     if (a === 'new-job') openJobForm(null);
@@ -568,6 +698,9 @@
     document.querySelectorAll('.dragging,.drop-before,.drop-after').forEach(function (x) { x.classList.remove('dragging', 'drop-before', 'drop-after'); });
   });
 
+  document.addEventListener('input', function (e) {
+    if (e.target.getAttribute('data-a-input') === 'iq') { state.q = e.target.value; render(); }
+  });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && modal.innerHTML) modal.innerHTML = ''; });
 
   // ---------- start ----------
