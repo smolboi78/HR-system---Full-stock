@@ -333,7 +333,7 @@
         if (isAdmin()) {
           h += '<td class="r">' + (r.kind === 'past'
             ? '<button class="linkbtn" data-a="edit-past" data-id="' + r.id + '">Edit</button> <button class="linkbtn danger" data-a="del-past" data-id="' + r.id + '">Delete</button>'
-            : '<button class="linkbtn" data-a="edit-cand" data-id="' + r.id + '">Edit</button>') + '</td>';
+            : '<button class="linkbtn" data-a="edit-cand" data-id="' + r.id + '">Edit</button> <button class="linkbtn danger" data-a="delete-cand" data-id="' + r.id + '">Delete</button>') + '</td>';
         }
         h += '</tr>';
       });
