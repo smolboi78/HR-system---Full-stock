@@ -9,7 +9,8 @@
     { key: 'school', label: 'University' },
     { key: 'function', label: 'Function' },
     { key: 'band', label: 'Experience band', order: BAND_ORDER },
-    { key: 'industry', label: 'Industry' },
+    { key: 'industry', label: 'Current industry' },
+    { key: 'industries', label: 'Industry (ever worked in)', multi: true },
     { key: 'company', label: 'Company' },
     { key: 'companySize', label: 'Company size' },
     { key: 'majorGroup', label: 'Major group' },
@@ -19,6 +20,13 @@
     { key: 'title', label: 'Job title' },
     { key: 'searchBatch', label: 'Batch' }
   ];
+  var MULTI = { industries: true };
+  function vals(c, key) {
+    if (!MULTI[key]) return [c[key] || 'Not stated'];
+    var v = (c[key] || '').split(' | ').filter(Boolean);
+    return v.length ? v : ['Not yet checked'];
+  }
+  function exp(c) { try { return JSON.parse(c.experience || '[]') || []; } catch (e) { return []; } }
   var COLUMNS = [
     { key: 'name', label: 'Name' },
     { key: 'title', label: 'Title' },
@@ -33,6 +41,7 @@
   ];
   var EXPORT_COLS = [
     ['name', 'Name'], ['title', 'Current title'], ['company', 'Company'], ['industry', 'Industry'],
+    ['industries', 'Industries worked in'], ['expText', 'Work history'],
     ['companySize', 'Company size'], ['function', 'Function'], ['major', 'Major'], ['majorGroup', 'Major group'],
     ['gucLink', 'Degree type'], ['school', 'University'], ['gradYear', 'Graduation year'], ['yearsExp', 'Years since graduating'],
     ['band', 'Experience band'], ['location', 'Location'], ['linkedinUrl', 'LinkedIn'], ['searchBatch', 'Batch'],
@@ -85,12 +94,12 @@
     return state.all.filter(function (c) {
       for (var k in state.f) {
         if (k === skipKey || !state.f[k]) continue;
-        if ((c[k] || 'Not stated') !== state.f[k]) return false;
+        if (vals(c, k).indexOf(state.f[k]) < 0) return false;
       }
       if (!isNaN(yf) && !(c.gradYear >= yf)) return false;
       if (!isNaN(yt) && !(c.gradYear <= yt)) return false;
       if (q) {
-        var hay = [c.name, c.title, c.company, c.industry, c.major, c.location, c.function, c.notes].join(' ').toLowerCase();
+        var hay = [c.name, c.title, c.company, c.industry, c.industries, exp(c).map(function (e) { return e.company; }).join(' '), c.major, c.location, c.function, c.notes].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
       }
       return true;
@@ -98,7 +107,7 @@
   }
   function counts(rows, key) {
     var m = {};
-    rows.forEach(function (c) { var v = c[key] || 'Not stated'; m[v] = (m[v] || 0) + 1; });
+    rows.forEach(function (c) { vals(c, key).forEach(function (v) { m[v] = (m[v] || 0) + 1; }); });
     return m;
   }
   function sorted(rows) {
@@ -169,7 +178,7 @@
     html += '<label>Graduation year<span class="yr"><input id="yf" type="number" placeholder="From" value="' + esc(state.yFrom) + '" class="' + (state.yFrom ? 'on' : '') + '"><input id="yt" type="number" placeholder="To" value="' + esc(state.yTo) + '" class="' + (state.yTo ? 'on' : '') + '"></span></label>';
     html += '</div></section>';
 
-    html += '<section class="breaks">' + barsHtml('industry', 'By industry', null, 10) + barsHtml('band', 'By experience band', BAND_ORDER) +
+    html += '<section class="breaks">' + barsHtml('industries', 'By industry ever worked in', null, 12) + barsHtml('industry', 'By current industry', null, 10) + barsHtml('band', 'By experience band', BAND_ORDER) +
       barsHtml('majorGroup', 'By major') + barsHtml('function', 'By function') + barsHtml('school', 'By university') + '</section>';
 
     var srt = sorted(rows);
@@ -185,7 +194,7 @@
           '<td>' + esc(c.gradYear || '') + '</td><td><span class="pill">' + esc(c.band) + '</span></td><td>' + esc(c.location) + '</td></tr>';
       }).join('') : '<tr><td colspan="' + COLUMNS.length + '" class="empty">No candidates match these filters.</td></tr>') +
       '</tbody></table></div></section>' +
-      '<p class="muted" style="font-size:12px">Industry is taken from each candidate\'s current employer LinkedIn page. Experience band is counted from the year of their first degree. <button class="btn small ghost" id="lock" style="margin-left:8px">Lock</button></p>';
+      '<p class="muted" style="font-size:12px">Industries come from the LinkedIn company page of every employer in each candidate\'s work history. Experience band is counted from the year of their first degree. <button class="btn small ghost" id="lock" style="margin-left:8px">Lock</button></p>';
 
     app.innerHTML = html;
     bind();
@@ -238,7 +247,7 @@
       fact('Industry', c.industry) + fact('Company size', c.companySize) + fact('Location', c.location) +
       fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) +
       fact('Experience band', c.band) + fact('Batch', c.searchBatch) + fact('Added on', c.addedOn) +
-      '</div>' + (safeUrl(c.linkedinUrl) ? '<a class="btn" href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" style="align-self:flex-start;text-decoration:none">Open LinkedIn profile</a>' : '') +
+      '</div>' + expHtml(c) + (safeUrl(c.linkedinUrl) ? '<a class="btn" href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" style="align-self:flex-start;text-decoration:none">Open LinkedIn profile</a>' : '') +
       '<div><div class="muted" style="font-size:12px;font-weight:600;margin-bottom:6px">Notes</div><div class="notes">' + (c.notes ? esc(c.notes) : '<span class="muted">No notes yet.</span>') + '</div></div></div>' +
       '<div class="dfoot"><button class="btn danger small" id="del">Delete</button><div class="actions"><button class="btn small" id="ed">Edit</button></div></div></div></div>';
     document.getElementById('cx').onclick = closeModal;
@@ -248,6 +257,15 @@
       if (!window.confirm('Delete ' + c.name + ' from the talent pool?')) return;
       api('DELETE', '/api/candidates/' + c.id).then(function () { closeModal(); toast('Deleted'); return load(); }).catch(function (e) { toast(e.message); });
     };
+  }
+
+  function expHtml(c) {
+    var e = exp(c);
+    if (!e.length) return '';
+    return '<div><div class="muted" style="font-size:12px;font-weight:600;margin-bottom:6px">Work history and industries</div><table class="hist"><tbody>' +
+      e.map(function (x) {
+        return '<tr><td><b>' + esc(x.company) + '</b>' + (x.title ? '<div class="sub">' + esc(x.title) + '</div>' : '') + '</td><td>' + esc(x.industry || '') + '</td><td class="sub">' + esc([x.from, x.to].filter(Boolean).join(' to ')) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
   }
 
   function openEdit(c) {
@@ -274,7 +292,8 @@
   function exportXlsx() {
     if (!window.XLSX) { toast('Excel export could not load. Check your connection.'); return; }
     var rows = sorted(filtered()).map(function (c) {
-      var o = {}; EXPORT_COLS.forEach(function (ec) { o[ec[1]] = c[ec[0]] == null ? '' : c[ec[0]]; }); return o;
+      var o = {}; var x = Object.assign({}, c, { expText: exp(c).map(function (e) { return e.company + ' (' + (e.industry || '?') + (e.from ? ', ' + [e.from, e.to].filter(Boolean).join(' to ') : '') + ')'; }).join('; ') });
+      EXPORT_COLS.forEach(function (ec) { o[ec[1]] = x[ec[0]] == null ? '' : x[ec[0]]; }); return o;
     });
     var ws = XLSX.utils.json_to_sheet(rows, { header: EXPORT_COLS.map(function (e) { return e[1]; }) });
     ws['!cols'] = EXPORT_COLS.map(function (e) { return { wch: e[0] === 'linkedinUrl' ? 45 : e[0] === 'notes' ? 40 : 22 }; });

@@ -15,7 +15,7 @@ const ADMIN_KEY = process.env.TALENT_ADMIN_KEY || '';
 const FIELDS = [
   'name', 'title', 'company', 'industry', 'companySize', 'function', 'major', 'majorGroup',
   'gucLink', 'gradYear', 'yearsExp', 'band', 'location', 'linkedinUrl', 'school', 'searchBatch',
-  'addedOn', 'notes'
+  'addedOn', 'notes', 'industries', 'experience'
 ];
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
@@ -31,6 +31,10 @@ db.exec(`
     createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
   );
 `);
+// Columns added after launch. "industries" is every industry the person has worked in (" | " separated);
+// "experience" is their full work history as JSON [{company, industry, title, from, to}].
+const have = db.prepare('PRAGMA table_info(candidates)').all().map((c) => c.name);
+['industries', 'experience'].forEach((c) => { if (!have.includes(c)) db.exec(`ALTER TABLE candidates ADD COLUMN ${c} TEXT`); });
 
 const now = () => new Date().toISOString();
 const str = (v) => (v === undefined || v === null ? null : String(v).trim() || null);
@@ -43,6 +47,7 @@ function clean(b) {
   const o = {};
   FIELDS.forEach((f) => {
     if (!(f in b)) return;
+    if (f === 'experience' && b[f] && typeof b[f] === 'object') { o[f] = JSON.stringify(b[f]); return; }
     o[f] = f === 'gradYear' || f === 'yearsExp' ? int(b[f]) : str(b[f]);
   });
   return o;
@@ -84,8 +89,9 @@ app.post('/api/import', (req, res) => {
     list.forEach((raw) => {
       const c = clean(raw || {});
       c.linkedinUrl = normUrl(raw && raw.linkedinUrl);
-      if (!c.name || !c.linkedinUrl) { skipped++; return; }
+      if (!c.linkedinUrl) { skipped++; return; }
       const hit = find.get(c.linkedinUrl);
+      if (!hit && !c.name) { skipped++; return; }
       const t = now();
       if (hit) {
         const keys = Object.keys(c).filter((k) => k !== 'notes');
