@@ -1,0 +1,289 @@
+/* Fullstock Talent Pool frontend (vanilla JS, no build step). */
+(function () {
+  'use strict';
+
+  var KEY_STORE = 'fullstock-talent-key';
+  var BAND_ORDER = ['Junior w/ experience (3-5)', 'Mid (6-10)', 'Senior (10+)', 'Early (<3 yrs)', 'Unknown'];
+  // Dropdown filters, one per column. Every column can be filtered.
+  var FILTERS = [
+    { key: 'school', label: 'University' },
+    { key: 'function', label: 'Function' },
+    { key: 'band', label: 'Experience band', order: BAND_ORDER },
+    { key: 'industry', label: 'Industry' },
+    { key: 'company', label: 'Company' },
+    { key: 'companySize', label: 'Company size' },
+    { key: 'majorGroup', label: 'Major group' },
+    { key: 'major', label: 'Major' },
+    { key: 'gucLink', label: 'Degree type' },
+    { key: 'location', label: 'Location' },
+    { key: 'title', label: 'Job title' },
+    { key: 'searchBatch', label: 'Batch' }
+  ];
+  var COLUMNS = [
+    { key: 'name', label: 'Name' },
+    { key: 'title', label: 'Title' },
+    { key: 'company', label: 'Company' },
+    { key: 'industry', label: 'Industry' },
+    { key: 'function', label: 'Function' },
+    { key: 'school', label: 'University' },
+    { key: 'major', label: 'Major' },
+    { key: 'gradYear', label: 'Graduated', num: true },
+    { key: 'band', label: 'Band' },
+    { key: 'location', label: 'Location' }
+  ];
+  var EXPORT_COLS = [
+    ['name', 'Name'], ['title', 'Current title'], ['company', 'Company'], ['industry', 'Industry'],
+    ['companySize', 'Company size'], ['function', 'Function'], ['major', 'Major'], ['majorGroup', 'Major group'],
+    ['gucLink', 'Degree type'], ['school', 'University'], ['gradYear', 'Graduation year'], ['yearsExp', 'Years since graduating'],
+    ['band', 'Experience band'], ['location', 'Location'], ['linkedinUrl', 'LinkedIn'], ['searchBatch', 'Batch'],
+    ['addedOn', 'Added on'], ['notes', 'Notes']
+  ];
+  var EDIT_FIELDS = [
+    ['name', 'Name'], ['title', 'Current title'], ['company', 'Company'], ['industry', 'Industry'],
+    ['companySize', 'Company size'], ['function', 'Function'], ['major', 'Major'], ['majorGroup', 'Major group'],
+    ['gucLink', 'Degree type'], ['school', 'University'], ['gradYear', 'Graduation year'], ['band', 'Experience band'],
+    ['location', 'Location'], ['linkedinUrl', 'LinkedIn URL'], ['searchBatch', 'Batch']
+  ];
+
+  var state = { all: [], f: {}, q: '', yFrom: '', yTo: '', sort: 'name', dir: 1 };
+  var app = document.getElementById('app');
+  var modal = document.getElementById('modal');
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+  function safeUrl(u) { return /^https?:\/\//i.test(u || '') ? u : ''; }
+  function getKey() { try { return localStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; } }
+  function setKey(k) { try { localStorage.setItem(KEY_STORE, k); } catch (e) { /* ignore */ } }
+  function clearKey() { try { localStorage.removeItem(KEY_STORE); } catch (e) { /* ignore */ } }
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg; t.className = 'show';
+    clearTimeout(toast.h); toast.h = setTimeout(function () { t.className = ''; }, 2600);
+  }
+  function api(method, url, body) {
+    var opts = { method: method, headers: { 'x-access-key': getKey() } };
+    if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    return fetch(url, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { clearKey(); renderLogin('That access key did not work.'); throw new Error('Access key needed.'); }
+        if (!r.ok) throw new Error(j.error || 'Something went wrong.');
+        return j;
+      });
+    });
+  }
+
+  // ---------- data ----------
+  function load() {
+    return api('GET', '/api/candidates').then(function (j) { state.all = j.candidates || []; render(); });
+  }
+  function filtered(skipKey) {
+    var q = state.q.trim().toLowerCase();
+    var yf = parseInt(state.yFrom, 10), yt = parseInt(state.yTo, 10);
+    return state.all.filter(function (c) {
+      for (var k in state.f) {
+        if (k === skipKey || !state.f[k]) continue;
+        if ((c[k] || 'Not stated') !== state.f[k]) return false;
+      }
+      if (!isNaN(yf) && !(c.gradYear >= yf)) return false;
+      if (!isNaN(yt) && !(c.gradYear <= yt)) return false;
+      if (q) {
+        var hay = [c.name, c.title, c.company, c.industry, c.major, c.location, c.function, c.notes].join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+  }
+  function counts(rows, key) {
+    var m = {};
+    rows.forEach(function (c) { var v = c[key] || 'Not stated'; m[v] = (m[v] || 0) + 1; });
+    return m;
+  }
+  function sorted(rows) {
+    var col = COLUMNS.filter(function (c) { return c.key === state.sort; })[0] || COLUMNS[0];
+    return rows.slice().sort(function (a, b) {
+      var x = a[col.key], y = b[col.key];
+      if (col.num) { x = x == null ? -Infinity : x; y = y == null ? -Infinity : y; return (x - y) * state.dir; }
+      if (col.key === 'band') { return (BAND_ORDER.indexOf(x) - BAND_ORDER.indexOf(y)) * state.dir; }
+      return String(x || '').localeCompare(String(y || ''), undefined, { sensitivity: 'base' }) * state.dir;
+    });
+  }
+
+  // ---------- views ----------
+  function renderLogin(err) {
+    app.innerHTML =
+      '<div class="login"><div class="top"><div class="muted" style="color:var(--ink);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">Fullstock HR</div><h1>Talent Pool</h1></div>' +
+      '<form id="lf"><label for="k">Access key</label><input id="k" type="password" autocomplete="current-password" required>' +
+      (err ? '<div class="err">' + esc(err) + '</div>' : '') +
+      '<button class="btn dark" type="submit">Open</button></form></div>';
+    document.getElementById('lf').addEventListener('submit', function (e) {
+      e.preventDefault(); setKey(document.getElementById('k').value.trim()); load().catch(function () {});
+    });
+  }
+
+  function barsHtml(key, title, order, limit) {
+    var m = counts(filtered(key), key);
+    var items = Object.keys(m).map(function (k) { return { k: k, n: m[k] }; });
+    if (order) items.sort(function (a, b) { return order.indexOf(a.k) - order.indexOf(b.k); });
+    else items.sort(function (a, b) { return b.n - a.n || a.k.localeCompare(b.k); });
+    if (limit && items.length > limit) items = items.slice(0, limit);
+    var max = Math.max.apply(null, items.map(function (i) { return i.n; }).concat([1]));
+    return '<div class="card"><div class="cardhead"><h2>' + esc(title) + '</h2></div><div class="bars">' +
+      (items.length ? items.map(function (i) {
+        return '<button class="bar' + (state.f[key] === i.k ? ' sel' : '') + '" data-bar="' + esc(key) + '" data-val="' + esc(i.k) + '" title="Filter by ' + esc(i.k) + '">' +
+          '<span class="lab">' + esc(i.k) + '</span><span class="track"><span class="fill" style="width:' + (i.n / max * 100) + '%"></span></span><span class="n">' + i.n + '</span></button>';
+      }).join('') : '<div class="muted">No candidates match.</div>') + '</div></div>';
+  }
+
+  function render() {
+    var rows = filtered();
+    var total = state.all.length;
+    var midSenior = rows.filter(function (c) { return c.band === 'Mid (6-10)' || c.band === 'Senior (10+)'; }).length;
+    var inds = Object.keys(counts(rows, 'industry')).length;
+    var anyFilter = state.q || state.yFrom || state.yTo || Object.keys(state.f).some(function (k) { return state.f[k]; });
+
+    var html =
+      '<header class="hero"><div class="brandrow"><img src="img/fullstock-logo.png" alt="Fullstock"><div><div class="k">Fullstock HR</div><h1>Talent Pool</h1>' +
+      '<p>Headhunted university alumni, starting with the German University in Cairo. Mid and senior level and juniors with experience.</p></div></div>' +
+      '<div class="actions"><button class="btn dark" id="add">Add candidate</button><button class="btn ghost" id="xls">Export to Excel</button></div></header>' +
+      '<section class="kpis">' +
+      '<div class="kpi dark"><div class="l">' + (anyFilter ? 'Matching filters' : 'Candidates in pool') + '</div><div class="v">' + rows.length + '</div></div>' +
+      '<div class="kpi"><div class="l">Total in pool</div><div class="v">' + total + '</div></div>' +
+      '<div class="kpi"><div class="l">Mid or senior (6+ years)</div><div class="v">' + midSenior + '</div></div>' +
+      '<div class="kpi"><div class="l">Industries</div><div class="v">' + inds + '</div></div>' +
+      '</section>';
+
+    html += '<section class="card"><div class="cardhead"><h2>Filters</h2>' + (anyFilter ? '<button class="btn small ghost" id="reset">Clear all filters</button>' : '') + '</div><div class="filters">' +
+      '<label class="search">Search<input id="q" type="search" placeholder="Name, title, company, major, notes..." value="' + esc(state.q) + '" class="' + (state.q ? 'on' : '') + '"></label>';
+    FILTERS.forEach(function (fd) {
+      var m = counts(filtered(fd.key), fd.key);
+      var keys = Object.keys(m);
+      if (state.f[fd.key] && keys.indexOf(state.f[fd.key]) < 0) keys.push(state.f[fd.key]);
+      keys.sort(fd.order ? function (a, b) { return fd.order.indexOf(a) - fd.order.indexOf(b); } : function (a, b) { return a.localeCompare(b); });
+      html += '<label>' + esc(fd.label) + '<select data-f="' + fd.key + '" class="' + (state.f[fd.key] ? 'on' : '') + '"><option value="">All</option>' +
+        keys.map(function (k) { return '<option value="' + esc(k) + '"' + (state.f[fd.key] === k ? ' selected' : '') + '>' + esc(k) + ' (' + (m[k] || 0) + ')</option>'; }).join('') +
+        '</select></label>';
+    });
+    html += '<label>Graduation year<span class="yr"><input id="yf" type="number" placeholder="From" value="' + esc(state.yFrom) + '" class="' + (state.yFrom ? 'on' : '') + '"><input id="yt" type="number" placeholder="To" value="' + esc(state.yTo) + '" class="' + (state.yTo ? 'on' : '') + '"></span></label>';
+    html += '</div></section>';
+
+    html += '<section class="breaks">' + barsHtml('industry', 'By industry', null, 10) + barsHtml('band', 'By experience band', BAND_ORDER) +
+      barsHtml('majorGroup', 'By major') + barsHtml('function', 'By function') + barsHtml('school', 'By university') + '</section>';
+
+    var srt = sorted(rows);
+    html += '<section class="card"><div class="cardhead"><h2>Candidates</h2><span class="muted">Showing ' + rows.length + ' of ' + total + '. Click a row for details.</span></div><div class="tablebox"><table class="pool"><thead><tr>' +
+      COLUMNS.map(function (c) { return '<th data-sort="' + c.key + '">' + esc(c.label) + (state.sort === c.key ? '<span class="ar">' + (state.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') +
+      '</tr></thead><tbody>' +
+      (srt.length ? srt.map(function (c) {
+        return '<tr class="row" data-id="' + esc(c.id) + '">' +
+          '<td><div class="nm">' + esc(c.name) + '</div>' + (safeUrl(c.linkedinUrl) ? '<div class="sub"><a href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a></div>' : '') + '</td>' +
+          '<td>' + esc(c.title) + '</td><td>' + esc(c.company) + (c.companySize ? '<div class="sub">' + esc(c.companySize) + ' employees</div>' : '') + '</td>' +
+          '<td>' + esc(c.industry) + '</td><td>' + esc(c.function) + '</td><td>' + esc(c.school) + '</td>' +
+          '<td>' + esc(c.major) + (c.gucLink && c.gucLink !== 'Bachelor' ? ' <span class="pill flag">' + esc(c.gucLink) + '</span>' : '') + '</td>' +
+          '<td>' + esc(c.gradYear || '') + '</td><td><span class="pill">' + esc(c.band) + '</span></td><td>' + esc(c.location) + '</td></tr>';
+      }).join('') : '<tr><td colspan="' + COLUMNS.length + '" class="empty">No candidates match these filters.</td></tr>') +
+      '</tbody></table></div></section>' +
+      '<p class="muted" style="font-size:12px">Industry is taken from each candidate\'s current employer LinkedIn page. Experience band is counted from the year of their first degree. <button class="btn small ghost" id="lock" style="margin-left:8px">Lock</button></p>';
+
+    app.innerHTML = html;
+    bind();
+  }
+
+  function bind() {
+    app.querySelectorAll('select[data-f]').forEach(function (s) {
+      s.addEventListener('change', function () { state.f[s.dataset.f] = s.value; render(); });
+    });
+    var q = document.getElementById('q');
+    q.addEventListener('input', function () {
+      state.q = q.value; var pos = q.selectionStart; render();
+      var n = document.getElementById('q'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ }
+    });
+    ['yf', 'yt'].forEach(function (id) {
+      var el = document.getElementById(id);
+      el.addEventListener('change', function () { state[id === 'yf' ? 'yFrom' : 'yTo'] = el.value; render(); });
+    });
+    var reset = document.getElementById('reset');
+    if (reset) reset.addEventListener('click', function () { state.f = {}; state.q = ''; state.yFrom = ''; state.yTo = ''; render(); });
+    app.querySelectorAll('[data-bar]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var k = b.dataset.bar, v = b.dataset.val;
+        state.f[k] = state.f[k] === v ? '' : v; render();
+      });
+    });
+    app.querySelectorAll('th[data-sort]').forEach(function (th) {
+      th.addEventListener('click', function () {
+        if (state.sort === th.dataset.sort) state.dir = -state.dir; else { state.sort = th.dataset.sort; state.dir = 1; }
+        render();
+      });
+    });
+    app.querySelectorAll('tr.row').forEach(function (tr) {
+      tr.addEventListener('click', function (e) { if (e.target.closest('[data-stop]')) return; openDetail(tr.dataset.id); });
+    });
+    document.getElementById('xls').addEventListener('click', exportXlsx);
+    document.getElementById('add').addEventListener('click', function () { openEdit(null); });
+    document.getElementById('lock').addEventListener('click', function () { clearKey(); renderLogin(); });
+  }
+
+  function byId(id) { return state.all.filter(function (c) { return c.id === id; })[0]; }
+  function closeModal() { modal.innerHTML = ''; }
+
+  function openDetail(id) {
+    var c = byId(id); if (!c) return;
+    var fact = function (l, v) { return '<div><div class="l">' + esc(l) + '</div><div>' + (v ? esc(v) : '<span class="muted">Not stated</span>') + '</div></div>'; };
+    modal.innerHTML = '<div class="overlay" id="ov"><div class="dialog" role="dialog" aria-modal="true">' +
+      '<div class="dhead"><div><div class="k">' + esc(c.function || 'Candidate') + '</div><h2>' + esc(c.name) + '</h2><div>' + esc([c.title, c.company].filter(Boolean).join(' at ')) + '</div></div><button class="x" id="cx" aria-label="Close">×</button></div>' +
+      '<div class="dbody"><div class="facts">' +
+      fact('Industry', c.industry) + fact('Company size', c.companySize) + fact('Location', c.location) +
+      fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) +
+      fact('Experience band', c.band) + fact('Batch', c.searchBatch) + fact('Added on', c.addedOn) +
+      '</div>' + (safeUrl(c.linkedinUrl) ? '<a class="btn" href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" style="align-self:flex-start;text-decoration:none">Open LinkedIn profile</a>' : '') +
+      '<div><div class="muted" style="font-size:12px;font-weight:600;margin-bottom:6px">Notes</div><div class="notes">' + (c.notes ? esc(c.notes) : '<span class="muted">No notes yet.</span>') + '</div></div></div>' +
+      '<div class="dfoot"><button class="btn danger small" id="del">Delete</button><div class="actions"><button class="btn small" id="ed">Edit</button></div></div></div></div>';
+    document.getElementById('cx').onclick = closeModal;
+    document.getElementById('ov').onclick = function (e) { if (e.target.id === 'ov') closeModal(); };
+    document.getElementById('ed').onclick = function () { openEdit(c); };
+    document.getElementById('del').onclick = function () {
+      if (!window.confirm('Delete ' + c.name + ' from the talent pool?')) return;
+      api('DELETE', '/api/candidates/' + c.id).then(function () { closeModal(); toast('Deleted'); return load(); }).catch(function (e) { toast(e.message); });
+    };
+  }
+
+  function openEdit(c) {
+    var isNew = !c; c = c || {};
+    modal.innerHTML = '<div class="overlay" id="ov"><div class="dialog" role="dialog" aria-modal="true">' +
+      '<div class="dhead"><div><div class="k">Talent Pool</div><h2>' + (isNew ? 'Add candidate' : 'Edit ' + esc(c.name)) + '</h2></div><button class="x" id="cx" aria-label="Close">×</button></div>' +
+      '<form class="dbody" id="ef"><div class="form">' +
+      EDIT_FIELDS.map(function (f) {
+        return '<label>' + esc(f[1]) + '<input name="' + f[0] + '" value="' + esc(c[f[0]] == null ? '' : c[f[0]]) + '"' + (f[0] === 'name' ? ' required' : '') + '></label>';
+      }).join('') +
+      '<label class="wide">Notes<textarea name="notes" rows="4">' + esc(c.notes || '') + '</textarea></label></div>' +
+      '<div class="actions"><button class="btn dark" type="submit">Save</button></div></form></div></div>';
+    document.getElementById('cx').onclick = closeModal;
+    document.getElementById('ef').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var body = {};
+      new FormData(e.target).forEach(function (v, k) { body[k] = v; });
+      if (isNew && !body.addedOn) body.addedOn = new Date().toISOString().slice(0, 10);
+      var p = isNew ? api('POST', '/api/candidates', body) : api('PUT', '/api/candidates/' + c.id, body);
+      p.then(function () { closeModal(); toast('Saved'); return load(); }).catch(function (err) { toast(err.message); });
+    });
+  }
+
+  function exportXlsx() {
+    if (!window.XLSX) { toast('Excel export could not load. Check your connection.'); return; }
+    var rows = sorted(filtered()).map(function (c) {
+      var o = {}; EXPORT_COLS.forEach(function (ec) { o[ec[1]] = c[ec[0]] == null ? '' : c[ec[0]]; }); return o;
+    });
+    var ws = XLSX.utils.json_to_sheet(rows, { header: EXPORT_COLS.map(function (e) { return e[1]; }) });
+    ws['!cols'] = EXPORT_COLS.map(function (e) { return { wch: e[0] === 'linkedinUrl' ? 45 : e[0] === 'notes' ? 40 : 22 }; });
+    ws['!autofilter'] = { ref: ws['!ref'] };
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Talent Pool');
+    XLSX.writeFile(wb, 'Fullstock Talent Pool ' + new Date().toISOString().slice(0, 10) + '.xlsx');
+  }
+
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+  if (getKey()) load().catch(function () {}); else renderLogin();
+})();
