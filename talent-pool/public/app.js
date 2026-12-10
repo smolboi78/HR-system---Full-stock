@@ -54,7 +54,7 @@
     ['location', 'Location'], ['linkedinUrl', 'LinkedIn URL'], ['searchBatch', 'Batch']
   ];
 
-  var state = { all: [], f: {}, q: '', yFrom: '', yTo: '', sort: 'name', dir: 1 };
+  var state = { all: [], f: {}, open: '', q: '', yFrom: '', yTo: '', sort: 'name', dir: 1 };
   var app = document.getElementById('app');
   var modal = document.getElementById('modal');
 
@@ -93,8 +93,10 @@
     var yf = parseInt(state.yFrom, 10), yt = parseInt(state.yTo, 10);
     return state.all.filter(function (c) {
       for (var k in state.f) {
-        if (k === skipKey || !state.f[k]) continue;
-        if (vals(c, k).indexOf(state.f[k]) < 0) return false;
+        var sel = state.f[k];
+        if (k === skipKey || !sel || !sel.length) continue;
+        var cv = vals(c, k);
+        if (!sel.some(function (v) { return cv.indexOf(v) >= 0; })) return false;
       }
       if (!isNaN(yf) && !(c.gradYear >= yf)) return false;
       if (!isNaN(yt) && !(c.gradYear <= yt)) return false;
@@ -141,7 +143,7 @@
     var max = Math.max.apply(null, items.map(function (i) { return i.n; }).concat([1]));
     return '<div class="card"><div class="cardhead"><h2>' + esc(title) + '</h2></div><div class="bars">' +
       (items.length ? items.map(function (i) {
-        return '<button class="bar' + (state.f[key] === i.k ? ' sel' : '') + '" data-bar="' + esc(key) + '" data-val="' + esc(i.k) + '" title="Filter by ' + esc(i.k) + '">' +
+        return '<button class="bar' + (isSel(key, i.k) ? ' sel' : '') + '" data-bar="' + esc(key) + '" data-val="' + esc(i.k) + '" title="Filter by ' + esc(i.k) + '">' +
           '<span class="lab">' + esc(i.k) + '</span><span class="track"><span class="fill" style="width:' + (i.n / max * 100) + '%"></span></span><span class="n">' + i.n + '</span></button>';
       }).join('') : '<div class="muted">No candidates match.</div>') + '</div></div>';
   }
@@ -151,7 +153,7 @@
     var total = state.all.length;
     var midSenior = rows.filter(function (c) { return c.band === 'Mid (6-10)' || c.band === 'Senior (10+)'; }).length;
     var inds = Object.keys(counts(rows, 'industry')).length;
-    var anyFilter = state.q || state.yFrom || state.yTo || Object.keys(state.f).some(function (k) { return state.f[k]; });
+    var anyFilter = state.q || state.yFrom || state.yTo || Object.keys(state.f).some(function (k) { return state.f[k] && state.f[k].length; });
 
     var html =
       '<header class="hero"><div class="brandrow"><img src="img/fullstock-logo.png" alt="Fullstock"><div><div class="k">Fullstock HR</div><h1>Talent Pool</h1>' +
@@ -169,11 +171,16 @@
     FILTERS.forEach(function (fd) {
       var m = counts(filtered(fd.key), fd.key);
       var keys = Object.keys(m);
-      if (state.f[fd.key] && keys.indexOf(state.f[fd.key]) < 0) keys.push(state.f[fd.key]);
+      (state.f[fd.key] || []).forEach(function (v) { if (keys.indexOf(v) < 0) keys.push(v); });
       keys.sort(fd.order ? function (a, b) { return fd.order.indexOf(a) - fd.order.indexOf(b); } : function (a, b) { return a.localeCompare(b); });
-      html += '<label>' + esc(fd.label) + '<select data-f="' + fd.key + '" class="' + (state.f[fd.key] ? 'on' : '') + '"><option value="">All</option>' +
-        keys.map(function (k) { return '<option value="' + esc(k) + '"' + (state.f[fd.key] === k ? ' selected' : '') + '>' + esc(k) + ' (' + (m[k] || 0) + ')</option>'; }).join('') +
-        '</select></label>';
+      var sel = state.f[fd.key] || [];
+      var lab = !sel.length ? 'All' : sel.length === 1 ? sel[0] : sel.length + ' selected';
+      var open = state.open === fd.key;
+      html += '<div class="ms' + (open ? ' open' : '') + '" data-ms="' + fd.key + '"><span class="mslab">' + esc(fd.label) + '</span>' +
+        '<button type="button" class="msbtn' + (sel.length ? ' on' : '') + '" data-msbtn="' + fd.key + '"><span>' + esc(lab) + '</span><span class="caret">▾</span></button>' +
+        (open ? '<div class="mspanel"><div class="mstop"><span>' + sel.length + ' selected</span>' + (sel.length ? '<button type="button" class="link" data-msclear="' + fd.key + '">Clear</button>' : '') + '</div>' +
+          keys.map(function (k) { return '<label class="opt"><input type="checkbox" data-msopt="' + fd.key + '" value="' + esc(k) + '"' + (sel.indexOf(k) >= 0 ? ' checked' : '') + '><span>' + esc(k) + '</span><em>' + (m[k] || 0) + '</em></label>'; }).join('') +
+          '</div>' : '') + '</div>';
     });
     html += '<label>Graduation year<span class="yr"><input id="yf" type="number" placeholder="From" value="' + esc(state.yFrom) + '" class="' + (state.yFrom ? 'on' : '') + '"><input id="yt" type="number" placeholder="To" value="' + esc(state.yTo) + '" class="' + (state.yTo ? 'on' : '') + '"></span></label>';
     html += '</div></section>';
@@ -202,7 +209,7 @@
 
   function bind() {
     app.querySelectorAll('select[data-f]').forEach(function (s) {
-      s.addEventListener('change', function () { state.f[s.dataset.f] = s.value; render(); });
+      s.addEventListener('change', function () { state.f[s.dataset.f] = s.value ? [s.value] : []; render(); });
     });
     var q = document.getElementById('q');
     q.addEventListener('input', function () {
@@ -213,12 +220,22 @@
       var el = document.getElementById(id);
       el.addEventListener('change', function () { state[id === 'yf' ? 'yFrom' : 'yTo'] = el.value; render(); });
     });
+    app.querySelectorAll('[data-msbtn]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); state.open = state.open === b.dataset.msbtn ? '' : b.dataset.msbtn; render(); });
+    });
+    app.querySelectorAll('[data-msopt]').forEach(function (cb) {
+      cb.addEventListener('change', function () { toggle(cb.dataset.msopt, cb.value); keepScroll(render); });
+    });
+    app.querySelectorAll('[data-msclear]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); state.f[b.dataset.msclear] = []; render(); });
+    });
+    app.querySelectorAll('.mspanel').forEach(function (p) { p.addEventListener('click', function (e) { e.stopPropagation(); }); });
     var reset = document.getElementById('reset');
     if (reset) reset.addEventListener('click', function () { state.f = {}; state.q = ''; state.yFrom = ''; state.yTo = ''; render(); });
     app.querySelectorAll('[data-bar]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.dataset.bar, v = b.dataset.val;
-        state.f[k] = state.f[k] === v ? '' : v; render();
+        toggle(k, v); render();
       });
     });
     app.querySelectorAll('th[data-sort]').forEach(function (th) {
@@ -233,6 +250,17 @@
     document.getElementById('xls').addEventListener('click', exportXlsx);
     document.getElementById('add').addEventListener('click', function () { openEdit(null); });
     document.getElementById('lock').addEventListener('click', function () { clearKey(); renderLogin(); });
+  }
+
+  function isSel(k, v) { return (state.f[k] || []).indexOf(v) >= 0; }
+  function toggle(k, v) {
+    var a = (state.f[k] || []).slice(), i = a.indexOf(v);
+    if (i >= 0) a.splice(i, 1); else a.push(v);
+    state.f[k] = a;
+  }
+  function keepScroll(fn) {
+    var p = document.querySelector('.ms.open .mspanel'), t = p ? p.scrollTop : 0;
+    fn(); var n = document.querySelector('.ms.open .mspanel'); if (n) n.scrollTop = t;
   }
 
   function byId(id) { return state.all.filter(function (c) { return c.id === id; })[0]; }
@@ -303,6 +331,7 @@
     XLSX.writeFile(wb, 'Fullstock Talent Pool ' + new Date().toISOString().slice(0, 10) + '.xlsx');
   }
 
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeModal(); if (state.open) { state.open = ''; render(); } } });
+  document.addEventListener('click', function () { if (state.open) { state.open = ''; render(); } });
   if (getKey()) load().catch(function () {}); else renderLogin();
 })();
