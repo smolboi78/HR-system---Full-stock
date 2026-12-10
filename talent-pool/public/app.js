@@ -188,7 +188,7 @@
       (srt.length ? srt.map(function (c) {
         return '<tr class="row" data-id="' + esc(c.id) + '">' +
           '<td><div class="nm">' + esc(c.name) + '</div>' + (safeUrl(c.linkedinUrl) ? '<div class="sub"><a href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a></div>' : '') + '</td>' +
-          '<td>' + esc(c.title) + '</td><td>' + esc(c.company) + (c.companySize ? '<div class="sub">' + esc(c.companySize) + ' employees</div>' : '') + '</td>' +
+          '<td>' + esc(c.title) + '</td><td>' + esc(c.company) + '</td>' +
           '<td>' + esc(c.industry) + '</td><td>' + esc(c.function) + '</td><td>' + esc(c.school) + '</td>' +
           '<td>' + esc(c.major) + (c.gucLink && c.gucLink !== 'Bachelor' ? ' <span class="pill flag">' + esc(c.gucLink) + '</span>' : '') + '</td>' +
           '<td>' + esc(c.gradYear || '') + '</td><td><span class="pill">' + esc(c.band) + '</span></td><td>' + esc(c.location) + '</td></tr>';
