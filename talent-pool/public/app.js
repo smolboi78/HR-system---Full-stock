@@ -146,7 +146,7 @@
 
     var html =
       '<header class="hero"><div class="brandrow"><img src="img/fullstock-logo.png" alt="Fullstock"><div><div class="k">Fullstock HR</div><h1>Talent Pool</h1>' +
-      '<p>Headhunted university alumni, starting with the German University in Cairo. Mid and senior level and juniors with experience.</p></div></div>' +
+      '<p>Headhunted university alumni. Mid and senior level and juniors with experience.</p></div></div>' +
       '<div class="actions"><button class="btn dark" id="add">Add candidate</button><button class="btn ghost" id="xls">Export to Excel</button></div></header>' +
       '<section class="kpis">' +
       '<div class="kpi dark"><div class="l">' + (anyFilter ? 'Matching filters' : 'Candidates in pool') + '</div><div class="v">' + rows.length + '</div></div>' +

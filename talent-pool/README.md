@@ -1,6 +1,6 @@
 # Fullstock Talent Pool
 
-Database of headhunted candidates (starting with GUC alumni), with filters on every field and Excel export.
+Database of headhunted candidates, with filters on every field and Excel export.
 
 - Stack: Express + node:sqlite, static vanilla JS frontend (same as the ATS and sign-off board).
 - Railway variables: `TALENT_ADMIN_KEY` (access key), `DB_PATH` (on the mounted volume, e.g. `/app/data/talent.db`).
