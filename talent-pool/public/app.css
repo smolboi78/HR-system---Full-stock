@@ -60,10 +60,11 @@ h1,h2,h3{margin:0}
 .bar.sel .lab{font-weight:700}
 
 .tablebox{overflow-x:auto}
-table.pool{width:100%;min-width:1100px;border-collapse:collapse}
-table.pool th{text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;font-weight:600;padding:10px 10px;border-bottom:2px solid var(--brand);white-space:nowrap;cursor:pointer;user-select:none}
+table.pool{width:auto;border-collapse:collapse}
+table.pool th{text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;font-weight:600;padding:10px 14px 10px 0;border-bottom:2px solid var(--brand);white-space:nowrap;cursor:pointer;user-select:none}
 table.pool th .ar{font-size:10px;margin-left:4px}
-table.pool td{padding:10px 12px;border-bottom:1px solid var(--line2);vertical-align:top;white-space:nowrap}
+table.pool td{padding:10px 14px 10px 0;border-bottom:1px solid var(--line2);vertical-align:top;white-space:nowrap;max-width:300px;overflow:hidden;text-overflow:ellipsis}
+table.pool td:first-child,table.pool th:first-child{padding-left:10px}
 table.pool tr.row:hover td{background:#F0FAFE;cursor:pointer}
 .nm{font-weight:600}
 .sub{font-size:12px;color:var(--muted);margin-top:2px}
