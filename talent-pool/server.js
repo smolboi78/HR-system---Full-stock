@@ -10,13 +10,16 @@ const PORT = process.env.PORT || 3000;
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'talent.db');
 // Set in Railway's Variables tab, never committed. Without it the API refuses every request.
 const ADMIN_KEY = process.env.TALENT_ADMIN_KEY || '';
+// Hesham's own key: he can view, shortlist, mark irrelevant and mark interviewed, but not add, edit or delete.
+const VIEWER_KEY = process.env.TALENT_VIEWER_KEY || '';
 
 // Every field a candidate row can hold. Kept as plain text so new columns are easy to add.
 const FIELDS = [
   'name', 'title', 'company', 'industry', 'companySize', 'function', 'major', 'majorGroup',
   'gucLink', 'gradYear', 'yearsExp', 'band', 'location', 'linkedinUrl', 'school', 'searchBatch',
-  'addedOn', 'notes', 'industries', 'experience'
+  'addedOn', 'notes', 'industries', 'experience', 'status', 'interviewDate'
 ];
+const STATUSES = ['', 'shortlisted', 'irrelevant', 'interviewed'];
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
@@ -34,7 +37,7 @@ db.exec(`
 // Columns added after launch. "industries" is every industry the person has worked in (" | " separated);
 // "experience" is their full work history as JSON [{company, industry, title, from, to}].
 const have = db.prepare('PRAGMA table_info(candidates)').all().map((c) => c.name);
-['industries', 'experience'].forEach((c) => { if (!have.includes(c)) db.exec(`ALTER TABLE candidates ADD COLUMN ${c} TEXT`); });
+['industries', 'experience', 'viewedAt', 'status', 'statusAt', 'statusBy', 'interviewDate'].forEach((c) => { if (!have.includes(c)) db.exec(`ALTER TABLE candidates ADD COLUMN ${c} TEXT`); });
 
 const now = () => new Date().toISOString();
 const str = (v) => (v === undefined || v === null ? null : String(v).trim() || null);
@@ -70,8 +73,39 @@ function safeEqual(a, b) {
 }
 app.use('/api', (req, res, next) => {
   if (!ADMIN_KEY) return res.status(401).json({ error: 'Server has no access key configured.' });
-  if (!safeEqual(req.get('x-access-key') || '', ADMIN_KEY)) return res.status(401).json({ error: 'Missing or invalid access key.' });
+  const k = req.get('x-access-key') || '';
+  if (safeEqual(k, ADMIN_KEY)) req.role = 'admin';
+  else if (VIEWER_KEY && safeEqual(k, VIEWER_KEY)) req.role = 'hesham';
+  else return res.status(401).json({ error: 'Missing or invalid access key.' });
   next();
+});
+const adminOnly = (req, res, next) => (req.role === 'admin' ? next() : res.status(403).json({ error: 'View-only access.' }));
+
+app.get('/api/me', (req, res) => res.json({ role: req.role }));
+
+// Hesham opened a candidate: only his views count.
+app.post('/api/candidates/:id/viewed', (req, res) => {
+  if (req.role !== 'hesham') return res.json({ ok: true, counted: false });
+  const r = db.prepare('UPDATE candidates SET viewedAt = COALESCE(viewedAt, ?) WHERE id = ?').run(now(), req.params.id);
+  if (!r.changes) return res.status(404).json({ error: 'Not found.' });
+  res.json({ ok: true, counted: true });
+});
+
+// Shortlist / irrelevant / interviewed / back to the pool. Interviewed needs an interview date.
+app.post('/api/candidates/:id/status', (req, res) => {
+  const b = req.body || {};
+  const status = String(b.status || '');
+  if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Unknown status.' });
+  const cur = db.prepare('SELECT * FROM candidates WHERE id = ?').get(req.params.id);
+  if (!cur) return res.status(404).json({ error: 'Not found.' });
+  const date = str(b.interviewDate);
+  if (status === 'interviewed') {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Set the interview date first.' });
+    if (req.role !== 'admin' && cur.status !== 'shortlisted') return res.status(400).json({ error: 'Only shortlisted candidates can be moved to Interviewed.' });
+  }
+  db.prepare('UPDATE candidates SET status = ?, statusAt = ?, statusBy = ?, interviewDate = ?, updatedAt = ? WHERE id = ?')
+    .run(status || null, now(), req.role === 'hesham' ? 'Hesham' : 'HR', status === 'interviewed' ? date : (status === 'shortlisted' ? cur.interviewDate : null), now(), req.params.id);
+  res.json(db.prepare('SELECT * FROM candidates WHERE id = ?').get(req.params.id));
 });
 
 app.get('/api/candidates', (req, res) => {
@@ -79,7 +113,7 @@ app.get('/api/candidates', (req, res) => {
 });
 
 // Add or update many at once (used to load each LinkedIn batch). Matches on LinkedIn URL.
-app.post('/api/import', (req, res) => {
+app.post('/api/import', adminOnly, (req, res) => {
   const list = Array.isArray(req.body && req.body.candidates) ? req.body.candidates : null;
   if (!list) return res.status(400).json({ error: 'Send { candidates: [...] }.' });
   let added = 0, updated = 0, skipped = 0;
@@ -113,7 +147,7 @@ app.post('/api/import', (req, res) => {
   res.json({ added, updated, skipped, total: db.prepare('SELECT COUNT(*) AS n FROM candidates').get().n });
 });
 
-app.post('/api/candidates', (req, res) => {
+app.post('/api/candidates', adminOnly, (req, res) => {
   const c = clean(req.body || {});
   c.linkedinUrl = normUrl(req.body && req.body.linkedinUrl);
   if (!c.name) return res.status(400).json({ error: 'Name is required.' });
@@ -129,7 +163,7 @@ app.post('/api/candidates', (req, res) => {
   res.json(db.prepare('SELECT * FROM candidates WHERE id = ?').get(id));
 });
 
-app.put('/api/candidates/:id', (req, res) => {
+app.put('/api/candidates/:id', adminOnly, (req, res) => {
   const c = clean(req.body || {});
   if ('linkedinUrl' in (req.body || {})) c.linkedinUrl = normUrl(req.body.linkedinUrl);
   const keys = Object.keys(c);
@@ -144,7 +178,7 @@ app.put('/api/candidates/:id', (req, res) => {
   res.json(db.prepare('SELECT * FROM candidates WHERE id = ?').get(req.params.id));
 });
 
-app.delete('/api/candidates/:id', (req, res) => {
+app.delete('/api/candidates/:id', adminOnly, (req, res) => {
   const r = db.prepare('DELETE FROM candidates WHERE id = ?').run(req.params.id);
   if (!r.changes) return res.status(404).json({ error: 'Not found.' });
   res.json({ ok: true });

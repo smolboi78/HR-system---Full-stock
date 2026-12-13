@@ -27,6 +27,17 @@
     return v.length ? v : ['Not yet checked'];
   }
   function exp(c) { try { return JSON.parse(c.experience || '[]') || []; } catch (e) { return []; } }
+  var TABS = [
+    { key: 'pool', label: 'Talent pool', desc: 'Every headhunted candidate who has not been marked irrelevant. Open a candidate to shortlist them or mark them irrelevant.' },
+    { key: 'interviewed', label: 'Interviewed candidates', desc: 'Candidates from the pool who have been interviewed, with their interview date.' },
+    { key: 'shortlisted', label: 'Shortlisted candidates', desc: 'Candidates Hesham shortlisted. Once an interview date is set, use the Interviewed button to move them to Interviewed.' },
+    { key: 'irrelevant', label: 'Irrelevant', desc: 'Candidates Hesham marked as not relevant. They are hidden from the talent pool and can be moved back at any time.' }
+  ];
+  function inTab(c, t) {
+    var s = c.status || '';
+    if (t === 'pool') return s !== 'irrelevant';
+    return s === t;
+  }
   var COLUMNS = [
     { key: 'name', label: 'Name' },
     { key: 'title', label: 'Title' },
@@ -45,7 +56,7 @@
     ['companySize', 'Company size'], ['function', 'Function'], ['major', 'Major'], ['majorGroup', 'Major group'],
     ['gucLink', 'Degree type'], ['school', 'University'], ['gradYear', 'Graduation year'], ['yearsExp', 'Years since graduating'],
     ['band', 'Experience band'], ['location', 'Location'], ['linkedinUrl', 'LinkedIn'], ['searchBatch', 'Batch'],
-    ['addedOn', 'Added on'], ['notes', 'Notes']
+    ['addedOn', 'Added on'], ['statusLabel', 'Status'], ['interviewDate', 'Interview date'], ['notes', 'Notes']
   ];
   var EDIT_FIELDS = [
     ['name', 'Name'], ['title', 'Current title'], ['company', 'Company'], ['industry', 'Industry'],
@@ -54,7 +65,7 @@
     ['location', 'Location'], ['linkedinUrl', 'LinkedIn URL'], ['searchBatch', 'Batch']
   ];
 
-  var state = { all: [], f: {}, open: '', q: '', yFrom: '', yTo: '', sort: 'name', dir: 1 };
+  var state = { all: [], f: {}, open: '', tab: 'pool', role: 'admin', ivDate: {}, q: '', yFrom: '', yTo: '', sort: 'name', dir: 1 };
   var app = document.getElementById('app');
   var modal = document.getElementById('modal');
 
@@ -86,12 +97,17 @@
 
   // ---------- data ----------
   function load() {
-    return api('GET', '/api/candidates').then(function (j) { state.all = j.candidates || []; render(); });
+    return api('GET', '/api/me').then(function (m) {
+      state.role = m.role || 'admin';
+      return api('GET', '/api/candidates');
+    }).then(function (j) { state.all = j.candidates || []; render(); });
   }
+  function isAdmin() { return state.role === 'admin'; }
   function filtered(skipKey) {
     var q = state.q.trim().toLowerCase();
     var yf = parseInt(state.yFrom, 10), yt = parseInt(state.yTo, 10);
     return state.all.filter(function (c) {
+      if (!inTab(c, state.tab)) return false;
       for (var k in state.f) {
         var sel = state.f[k];
         if (k === skipKey || !sel || !sel.length) continue;
@@ -124,6 +140,8 @@
 
   // ---------- views ----------
   function renderLogin(err) {
+    document.getElementById('side').innerHTML = '';
+    document.body.classList.add('nologin');
     app.innerHTML =
       '<div class="login"><div class="top"><div class="muted" style="color:var(--ink);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase">Fullstock HR</div><h1>Talent Pool</h1></div>' +
       '<form id="lf"><label for="k">Access key</label><input id="k" type="password" autocomplete="current-password" required>' +
@@ -150,7 +168,11 @@
 
   function render() {
     var rows = filtered();
-    var total = state.all.length;
+    var total = state.all.filter(function (c) { return inTab(c, state.tab); }).length;
+    var viewed = state.all.filter(function (c) { return c.viewedAt; }).length;
+    var tab = TABS.filter(function (t) { return t.key === state.tab; })[0];
+    document.body.classList.remove('nologin');
+    renderSide();
     var midSenior = rows.filter(function (c) { return c.band === 'Mid (6-10)' || c.band === 'Senior (10+)'; }).length;
     var inds = Object.keys(counts(rows, 'industry')).length;
     var anyFilter = state.q || state.yFrom || state.yTo || Object.keys(state.f).some(function (k) { return state.f[k] && state.f[k].length; });
@@ -158,10 +180,12 @@
     var html =
       '<header class="hero"><div class="brandrow"><img src="img/fullstock-logo.png" alt="Fullstock"><div><div class="k">Fullstock HR</div><h1>Talent Pool</h1>' +
       '<p>Headhunted university alumni. Mid and senior level and juniors with experience.</p></div></div>' +
-      '<div class="actions"><button class="btn dark" id="add">Add candidate</button><button class="btn ghost" id="xls">Export to Excel</button></div></header>' +
+      '<div class="actions">' + (isAdmin() ? '<button class="btn dark" id="add">Add candidate</button>' : '') + '<button class="btn ghost" id="xls">Export to Excel</button></div></header>' +
+      '<section class="tabintro"><h2>' + esc(tab.label) + '</h2><p>' + esc(tab.desc) + '</p></section>' +
       '<section class="kpis">' +
-      '<div class="kpi dark"><div class="l">' + (anyFilter ? 'Matching filters' : 'Candidates in pool') + '</div><div class="v">' + rows.length + '</div></div>' +
-      '<div class="kpi"><div class="l">Total in pool</div><div class="v">' + total + '</div></div>' +
+      '<div class="kpi dark"><div class="l">' + (anyFilter ? 'Matching filters' : state.tab === 'pool' ? 'Candidates in pool' : 'Candidates in this tab') + '</div><div class="v">' + rows.length + '</div></div>' +
+      '<div class="kpi"><div class="l">' + (state.tab === 'pool' ? 'Total in pool' : 'Total in this tab') + '</div><div class="v">' + total + '</div></div>' +
+      '<div class="kpi"><div class="l">Viewed candidates</div><div class="v">' + viewed + '</div><div class="h">Opened by Hesham</div></div>' +
       '<div class="kpi"><div class="l">Mid or senior (6+ years)</div><div class="v">' + midSenior + '</div></div>' +
       '<div class="kpi"><div class="l">Industries</div><div class="v">' + inds + '</div></div>' +
       '</section>';
@@ -189,17 +213,18 @@
       barsHtml('majorGroup', 'By major') + barsHtml('function', 'By function') + barsHtml('school', 'By university') + '</section>';
 
     var srt = sorted(rows);
+    var extraHead = state.tab === 'interviewed' ? '<th>Interview date</th>' : state.tab === 'shortlisted' ? '<th>Interview</th>' : '';
     html += '<section class="card"><div class="cardhead"><h2>Candidates</h2><span class="muted">Showing ' + rows.length + ' of ' + total + '. Click a row for details.</span></div><div class="tablebox"><table class="pool"><thead><tr>' +
-      COLUMNS.map(function (c) { return '<th data-sort="' + c.key + '">' + esc(c.label) + (state.sort === c.key ? '<span class="ar">' + (state.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') +
+      COLUMNS.map(function (c) { return '<th data-sort="' + c.key + '">' + esc(c.label) + (state.sort === c.key ? '<span class="ar">' + (state.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') + extraHead +
       '</tr></thead><tbody>' +
       (srt.length ? srt.map(function (c) {
         return '<tr class="row" data-id="' + esc(c.id) + '">' +
-          '<td><div class="nm">' + esc(c.name) + '</div>' + (safeUrl(c.linkedinUrl) ? '<div class="sub"><a href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a></div>' : '') + '</td>' +
+          '<td><div class="nm">' + esc(c.name) + (state.tab === 'pool' && c.status ? ' <span class="pill st-' + esc(c.status) + '">' + esc(c.status === 'shortlisted' ? 'Shortlisted' : 'Interviewed') + '</span>' : '') + '</div><div class="sub">' + (safeUrl(c.linkedinUrl) ? '<a href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a>' : '') + (c.viewedAt ? '<span class="seen">Viewed</span>' : '') + '</div></td>' +
           '<td title="' + esc(c.title) + '">' + esc(c.title) + '</td><td title="' + esc(c.company) + '">' + esc(c.company) + '</td>' +
           '<td>' + esc(c.industry) + '</td><td>' + esc(c.function) + '</td><td>' + esc(c.school) + '</td>' +
           '<td>' + esc(c.major) + (c.gucLink && c.gucLink !== 'Bachelor' ? ' <span class="pill flag">' + esc(c.gucLink) + '</span>' : '') + '</td>' +
-          '<td>' + esc(c.gradYear || '') + '</td><td><span class="pill">' + esc(c.band) + '</span></td><td>' + esc(c.location) + '</td></tr>';
-      }).join('') : '<tr><td colspan="' + COLUMNS.length + '" class="empty">No candidates match these filters.</td></tr>') +
+          '<td>' + esc(c.gradYear || '') + '</td><td><span class="pill">' + esc(c.band) + '</span></td><td>' + esc(c.location) + '</td>' + extraCell(c) + '</tr>';
+      }).join('') : '<tr><td colspan="' + (COLUMNS.length + 1) + '" class="empty">' + (state.all.some(function (c) { return inTab(c, state.tab); }) ? 'No candidates match these filters.' : 'No candidates in this tab yet.') + '</td></tr>') +
       '</tbody></table></div></section>' +
       '<p class="muted" style="font-size:12px">Industries come from the LinkedIn company page of every employer in each candidate\'s work history. Experience band is counted from the year of their first degree. <button class="btn small ghost" id="lock" style="margin-left:8px">Lock</button></p>';
 
@@ -248,8 +273,54 @@
       tr.addEventListener('click', function (e) { if (e.target.closest('[data-stop]')) return; openDetail(tr.dataset.id); });
     });
     document.getElementById('xls').addEventListener('click', exportXlsx);
-    document.getElementById('add').addEventListener('click', function () { openEdit(null); });
+    var addB = document.getElementById('add'); if (addB) addB.addEventListener('click', function () { openEdit(null); });
+    app.querySelectorAll('[data-ivdate]').forEach(function (inp) {
+      inp.addEventListener('click', function (e) { e.stopPropagation(); });
+      inp.addEventListener('input', function () {
+        state.ivDate[inp.dataset.ivdate] = inp.value;
+        var b = app.querySelector('[data-ivgo="' + inp.dataset.ivdate + '"]'); if (b) b.disabled = !inp.value;
+      });
+    });
+    app.querySelectorAll('[data-ivgo]').forEach(function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); markInterviewed(b.dataset.ivgo, state.ivDate[b.dataset.ivgo]); });
+    });
     document.getElementById('lock').addEventListener('click', function () { clearKey(); renderLogin(); });
+  }
+
+  function fmtDate(d) {
+    if (!d) return '';
+    var p = String(d).slice(0, 10).split('-');
+    var m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return p.length === 3 ? (+p[2]) + ' ' + m[+p[1] - 1] + ' ' + p[0] : d;
+  }
+  function extraCell(c) {
+    if (state.tab === 'interviewed') return '<td>' + esc(fmtDate(c.interviewDate)) + '</td>';
+    if (state.tab !== 'shortlisted') return '';
+    var v = state.ivDate[c.id] || c.interviewDate || '';
+    return '<td class="ivcell" data-stop><input type="date" data-ivdate="' + esc(c.id) + '" value="' + esc(v) + '" title="Interview date">' +
+      '<button class="btn small dark" data-ivgo="' + esc(c.id) + '"' + (v ? '' : ' disabled') + ' title="' + (v ? 'Move to Interviewed' : 'Set the interview date first') + '">Interviewed</button></td>';
+  }
+  function renderSide() {
+    var side = document.getElementById('side');
+    side.innerHTML = '<div class="sidebrand"><span>Fullstock</span> Talent Pool</div><nav>' + TABS.map(function (t) {
+      var n = state.all.filter(function (c) { return inTab(c, t.key); }).length;
+      return '<button class="tab' + (state.tab === t.key ? ' on' : '') + '" data-tab="' + t.key + '"><span>' + esc(t.label) + '</span><em>' + n + '</em></button>';
+    }).join('') + '</nav><div class="sidefoot">' + (isAdmin() ? 'Signed in as HR' : 'Signed in as Hesham') + '</div>';
+    side.querySelectorAll('[data-tab]').forEach(function (b) {
+      b.addEventListener('click', function () { state.tab = b.dataset.tab; state.open = ''; render(); window.scrollTo(0, 0); });
+    });
+  }
+  function setStatus(c, status, date) {
+    return api('POST', '/api/candidates/' + c.id + '/status', { status: status, interviewDate: date || '' }).then(function (u) {
+      for (var k in u) c[k] = u[k];
+      var msg = { shortlisted: 'Moved to Shortlisted', irrelevant: 'Moved to Irrelevant', interviewed: 'Moved to Interviewed', '': 'Moved back to the talent pool' }[status];
+      toast(msg); render();
+    }).catch(function (e) { toast(e.message); });
+  }
+  function markInterviewed(id, date) {
+    var c = byId(id); if (!c) return;
+    if (!date) { toast('Set the interview date first.'); return; }
+    closeModal(); setStatus(c, 'interviewed', date);
   }
 
   function isSel(k, v) { return (state.f[k] || []).indexOf(v) >= 0; }
@@ -266,20 +337,43 @@
   function byId(id) { return state.all.filter(function (c) { return c.id === id; })[0]; }
   function closeModal() { modal.innerHTML = ''; }
 
+  function statusBox(c) {
+    var s = c.status || '';
+    var b = function (id, label, cls) { return '<button class="btn small ' + (cls || '') + '" id="' + id + '">' + label + '</button>'; };
+    var head = s ? '<div class="stnow">Status: <b>' + esc({ shortlisted: 'Shortlisted', irrelevant: 'Irrelevant', interviewed: 'Interviewed' }[s]) + '</b>' + (c.statusBy ? ' by ' + esc(c.statusBy) : '') + (s === 'interviewed' && c.interviewDate ? ', interviewed on ' + esc(fmtDate(c.interviewDate)) : '') + '</div>' : '';
+    var btns = '';
+    if (s === '') btns = b('st-short', 'Shortlist', 'dark') + b('st-irr', 'Irrelevant', 'danger');
+    if (s === 'shortlisted') btns = '<label class="ivpick">Interview date<input type="date" id="st-date" value="' + esc(c.interviewDate || '') + '"></label>' + b('st-iv', 'Interviewed', 'dark') + b('st-irr', 'Irrelevant', 'danger') + b('st-pool', 'Back to pool', 'ghost');
+    if (s === 'irrelevant') btns = b('st-short', 'Shortlist', 'dark') + b('st-pool', 'Back to pool', 'ghost');
+    if (s === 'interviewed') btns = b('st-short', 'Back to Shortlisted', 'ghost');
+    return '<div class="stbox">' + head + '<div class="actions">' + btns + '</div></div>';
+  }
   function openDetail(id) {
     var c = byId(id); if (!c) return;
+    if (state.role === 'hesham' && !c.viewedAt) {
+      c.viewedAt = new Date().toISOString();
+      api('POST', '/api/candidates/' + c.id + '/viewed').then(function () { render(); }).catch(function () {});
+    }
     var fact = function (l, v) { return '<div><div class="l">' + esc(l) + '</div><div>' + (v ? esc(v) : '<span class="muted">Not stated</span>') + '</div></div>'; };
     modal.innerHTML = '<div class="overlay" id="ov"><div class="dialog" role="dialog" aria-modal="true">' +
       '<div class="dhead"><div><div class="k">' + esc(c.function || 'Candidate') + '</div><h2>' + esc(c.name) + '</h2><div>' + esc([c.title, c.company].filter(Boolean).join(' at ')) + '</div></div><button class="x" id="cx" aria-label="Close">×</button></div>' +
-      '<div class="dbody"><div class="facts">' +
+      '<div class="dbody">' + statusBox(c) + '<div class="facts">' +
       fact('Industry', c.industry) + fact('Company size', c.companySize) + fact('Location', c.location) +
       fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) +
       fact('Experience band', c.band) + fact('Batch', c.searchBatch) + fact('Added on', c.addedOn) +
       '</div>' + expHtml(c) + (safeUrl(c.linkedinUrl) ? '<a class="btn" href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" style="align-self:flex-start;text-decoration:none">Open LinkedIn profile</a>' : '') +
       '<div><div class="muted" style="font-size:12px;font-weight:600;margin-bottom:6px">Notes</div><div class="notes">' + (c.notes ? esc(c.notes) : '<span class="muted">No notes yet.</span>') + '</div></div></div>' +
-      '<div class="dfoot"><button class="btn danger small" id="del">Delete</button><div class="actions"><button class="btn small" id="ed">Edit</button></div></div></div></div>';
+      (isAdmin() ? '<div class="dfoot"><button class="btn danger small" id="del">Delete</button><div class="actions"><button class="btn small" id="ed">Edit</button></div></div>' : '') + '</div></div>';
     document.getElementById('cx').onclick = closeModal;
     document.getElementById('ov').onclick = function (e) { if (e.target.id === 'ov') closeModal(); };
+    var on = function (id, fn) { var el = document.getElementById(id); if (el) el.onclick = fn; };
+    on('st-short', function () { closeModal(); setStatus(c, 'shortlisted'); });
+    on('st-irr', function () { closeModal(); setStatus(c, 'irrelevant'); });
+    on('st-pool', function () { closeModal(); setStatus(c, ''); });
+    on('st-iv', function () { markInterviewed(c.id, (document.getElementById('st-date') || {}).value); });
+    var dt = document.getElementById('st-date'), ivb = document.getElementById('st-iv');
+    if (dt && ivb) { ivb.disabled = !dt.value; dt.oninput = function () { ivb.disabled = !dt.value; }; }
+    if (!isAdmin()) return;
     document.getElementById('ed').onclick = function () { openEdit(c); };
     document.getElementById('del').onclick = function () {
       if (!window.confirm('Delete ' + c.name + ' from the talent pool?')) return;
@@ -320,7 +414,7 @@
   function exportXlsx() {
     if (!window.XLSX) { toast('Excel export could not load. Check your connection.'); return; }
     var rows = sorted(filtered()).map(function (c) {
-      var o = {}; var x = Object.assign({}, c, { expText: exp(c).map(function (e) { return e.company + ' (' + (e.industry || '?') + (e.from ? ', ' + [e.from, e.to].filter(Boolean).join(' to ') : '') + ')'; }).join('; ') });
+      var o = {}; var x = Object.assign({}, c, { statusLabel: c.status ? c.status.charAt(0).toUpperCase() + c.status.slice(1) : '', expText: exp(c).map(function (e) { return e.company + ' (' + (e.industry || '?') + (e.from ? ', ' + [e.from, e.to].filter(Boolean).join(' to ') : '') + ')'; }).join('; ') });
       EXPORT_COLS.forEach(function (ec) { o[ec[1]] = x[ec[0]] == null ? '' : x[ec[0]]; }); return o;
     });
     var ws = XLSX.utils.json_to_sheet(rows, { header: EXPORT_COLS.map(function (e) { return e[1]; }) });
