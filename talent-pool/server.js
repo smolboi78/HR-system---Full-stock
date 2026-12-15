@@ -17,7 +17,7 @@ const VIEWER_KEY = process.env.TALENT_VIEWER_KEY || '';
 const FIELDS = [
   'name', 'title', 'company', 'industry', 'companySize', 'function', 'major', 'majorGroup',
   'gucLink', 'gradYear', 'yearsExp', 'band', 'location', 'linkedinUrl', 'school', 'searchBatch',
-  'addedOn', 'notes', 'industries', 'experience', 'status', 'interviewDate'
+  'addedOn', 'notes', 'industries', 'experience', 'status', 'interviewDate', 'pool'
 ];
 const STATUSES = ['', 'shortlisted', 'irrelevant', 'interviewed'];
 
@@ -36,8 +36,9 @@ db.exec(`
 `);
 // Columns added after launch. "industries" is every industry the person has worked in (" | " separated);
 // "experience" is their full work history as JSON [{company, industry, title, from, to}].
+// "pool" is empty for the GUC alumni pool and 'targeted' for people sourced from a targeted company search.
 const have = db.prepare('PRAGMA table_info(candidates)').all().map((c) => c.name);
-['industries', 'experience', 'viewedAt', 'status', 'statusAt', 'statusBy', 'interviewDate'].forEach((c) => { if (!have.includes(c)) db.exec(`ALTER TABLE candidates ADD COLUMN ${c} TEXT`); });
+['industries', 'experience', 'viewedAt', 'status', 'statusAt', 'statusBy', 'interviewDate', 'pool'].forEach((c) => { if (!have.includes(c)) db.exec(`ALTER TABLE candidates ADD COLUMN ${c} TEXT`); });
 
 const now = () => new Date().toISOString();
 const str = (v) => (v === undefined || v === null ? null : String(v).trim() || null);

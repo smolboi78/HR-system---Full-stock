@@ -31,11 +31,13 @@
     { key: 'pool', label: 'Talent pool', desc: 'Every headhunted candidate who has not been marked irrelevant. Open a candidate to shortlist them or mark them irrelevant.' },
     { key: 'interviewed', label: 'Interviewed candidates', desc: 'Candidates from the pool who have been interviewed, with their interview date.' },
     { key: 'shortlisted', label: 'Shortlisted candidates', desc: 'Candidates Hesham shortlisted. Once an interview date is set, use the Interviewed button to move them to Interviewed.' },
+    { key: 'targeted', label: 'Targeted companies search', desc: 'Commercial and purchasing staff found by searching target companies directly (Q-commerce: Amazon, noon, Talabat, Breadfast, Rabbit). Not filtered by university. Open a candidate to shortlist them or mark them irrelevant.' },
     { key: 'irrelevant', label: 'Irrelevant', desc: 'Candidates Hesham marked as not relevant. They are hidden from the talent pool and can be moved back at any time.' }
   ];
   function inTab(c, t) {
     var s = c.status || '';
-    if (t === 'pool') return s !== 'irrelevant';
+    if (t === 'pool') return s !== 'irrelevant' && c.pool !== 'targeted';
+    if (t === 'targeted') return s !== 'irrelevant' && c.pool === 'targeted';
     return s === t;
   }
   var COLUMNS = [
@@ -50,6 +52,24 @@
     { key: 'band', label: 'Band' },
     { key: 'location', label: 'Location' }
   ];
+  // The targeted-company tab has no education data, so it shows department and notes instead.
+  var TARGET_COLUMNS = [
+    { key: 'name', label: 'Name' },
+    { key: 'title', label: 'Title' },
+    { key: 'company', label: 'Company' },
+    { key: 'function', label: 'Department' },
+    { key: 'location', label: 'Location' },
+    { key: 'notes', label: 'Notes' }
+  ];
+  var TARGET_FILTERS = ['company', 'function', 'location', 'title'];
+  function cols() { return state.tab === 'targeted' ? TARGET_COLUMNS : COLUMNS; }
+  function cell(c, key) {
+    if (key === 'major') return '<td>' + esc(c.major) + (c.gucLink && c.gucLink !== 'Bachelor' ? ' <span class="pill flag">' + esc(c.gucLink) + '</span>' : '') + '</td>';
+    if (key === 'gradYear') return '<td>' + esc(c.gradYear || '') + '</td>';
+    if (key === 'band') return '<td><span class="pill">' + esc(c.band) + '</span></td>';
+    if (key === 'title' || key === 'company' || key === 'notes') return '<td title="' + esc(c[key]) + '">' + esc(c[key]) + '</td>';
+    return '<td>' + esc(c[key]) + '</td>';
+  }
   var EXPORT_COLS = [
     ['name', 'Name'], ['title', 'Current title'], ['company', 'Company'], ['industry', 'Industry'],
     ['industries', 'Industries worked in'], ['expText', 'Work history'],
@@ -111,9 +131,11 @@
       for (var k in state.f) {
         var sel = state.f[k];
         if (k === skipKey || !sel || !sel.length) continue;
+        if (state.tab === 'targeted' && TARGET_FILTERS.indexOf(k) < 0) continue;
         var cv = vals(c, k);
         if (!sel.some(function (v) { return cv.indexOf(v) >= 0; })) return false;
       }
+      if (state.tab === 'targeted') { yf = NaN; yt = NaN; }
       if (!isNaN(yf) && !(c.gradYear >= yf)) return false;
       if (!isNaN(yt) && !(c.gradYear <= yt)) return false;
       if (q) {
@@ -129,7 +151,7 @@
     return m;
   }
   function sorted(rows) {
-    var col = COLUMNS.filter(function (c) { return c.key === state.sort; })[0] || COLUMNS[0];
+    var col = cols().filter(function (c) { return c.key === state.sort; })[0] || cols()[0];
     return rows.slice().sort(function (a, b) {
       var x = a[col.key], y = b[col.key];
       if (col.num) { x = x == null ? -Infinity : x; y = y == null ? -Infinity : y; return (x - y) * state.dir; }
@@ -186,13 +208,16 @@
       '<div class="kpi dark"><div class="l">' + (anyFilter ? 'Matching filters' : state.tab === 'pool' ? 'Candidates in pool' : 'Candidates in this tab') + '</div><div class="v">' + rows.length + '</div></div>' +
       '<div class="kpi"><div class="l">' + (state.tab === 'pool' ? 'Total in pool' : 'Total in this tab') + '</div><div class="v">' + total + '</div></div>' +
       '<div class="kpi"><div class="l">Viewed candidates</div><div class="v">' + viewed + '</div><div class="h">Opened by Hesham</div></div>' +
-      '<div class="kpi"><div class="l">Mid or senior (6+ years)</div><div class="v">' + midSenior + '</div></div>' +
-      '<div class="kpi"><div class="l">Industries</div><div class="v">' + inds + '</div></div>' +
+      (state.tab === 'targeted'
+        ? '<div class="kpi"><div class="l">Companies</div><div class="v">' + Object.keys(counts(rows, 'company')).length + '</div></div>' +
+          '<div class="kpi"><div class="l">Purchasing / procurement</div><div class="v">' + rows.filter(function (c) { return c.function === 'Purchasing / Procurement'; }).length + '</div></div>'
+        : '<div class="kpi"><div class="l">Mid or senior (6+ years)</div><div class="v">' + midSenior + '</div></div>' +
+          '<div class="kpi"><div class="l">Industries</div><div class="v">' + inds + '</div></div>') +
       '</section>';
 
     html += '<section class="card"><div class="cardhead"><h2>Filters</h2>' + (anyFilter ? '<button class="btn small ghost" id="reset">Clear all filters</button>' : '') + '</div><div class="filters">' +
       '<label class="search">Search<input id="q" type="search" placeholder="Name, title, company, major, notes..." value="' + esc(state.q) + '" class="' + (state.q ? 'on' : '') + '"></label>';
-    FILTERS.forEach(function (fd) {
+    FILTERS.filter(function (fd) { return state.tab !== 'targeted' || TARGET_FILTERS.indexOf(fd.key) >= 0; }).forEach(function (fd) {
       var m = counts(filtered(fd.key), fd.key);
       var keys = Object.keys(m);
       (state.f[fd.key] || []).forEach(function (v) { if (keys.indexOf(v) < 0) keys.push(v); });
@@ -200,31 +225,30 @@
       var sel = state.f[fd.key] || [];
       var lab = !sel.length ? 'All' : sel.length === 1 ? sel[0] : sel.length + ' selected';
       var open = state.open === fd.key;
-      html += '<div class="ms' + (open ? ' open' : '') + '" data-ms="' + fd.key + '"><span class="mslab">' + esc(fd.label) + '</span>' +
+      html += '<div class="ms' + (open ? ' open' : '') + '" data-ms="' + fd.key + '"><span class="mslab">' + esc(state.tab === 'targeted' && fd.key === 'function' ? 'Department' : fd.label) + '</span>' +
         '<button type="button" class="msbtn' + (sel.length ? ' on' : '') + '" data-msbtn="' + fd.key + '"><span>' + esc(lab) + '</span><span class="caret">▾</span></button>' +
         (open ? '<div class="mspanel"><div class="mstop"><span>' + sel.length + ' selected</span>' + (sel.length ? '<button type="button" class="link" data-msclear="' + fd.key + '">Clear</button>' : '') + '</div>' +
           keys.map(function (k) { return '<label class="opt"><input type="checkbox" data-msopt="' + fd.key + '" value="' + esc(k) + '"' + (sel.indexOf(k) >= 0 ? ' checked' : '') + '><span>' + esc(k) + '</span><em>' + (m[k] || 0) + '</em></label>'; }).join('') +
           '</div>' : '') + '</div>';
     });
-    html += '<label>Graduation year<span class="yr"><input id="yf" type="number" placeholder="From" value="' + esc(state.yFrom) + '" class="' + (state.yFrom ? 'on' : '') + '"><input id="yt" type="number" placeholder="To" value="' + esc(state.yTo) + '" class="' + (state.yTo ? 'on' : '') + '"></span></label>';
+    if (state.tab !== 'targeted') html += '<label>Graduation year<span class="yr"><input id="yf" type="number" placeholder="From" value="' + esc(state.yFrom) + '" class="' + (state.yFrom ? 'on' : '') + '"><input id="yt" type="number" placeholder="To" value="' + esc(state.yTo) + '" class="' + (state.yTo ? 'on' : '') + '"></span></label>';
     html += '</div></section>';
 
-    html += '<section class="breaks">' + barsHtml('industries', 'By industry ever worked in', null, 12) + barsHtml('industry', 'By current industry', null, 10) + barsHtml('band', 'By experience band', BAND_ORDER) +
+    html += state.tab === 'targeted'
+      ? '<section class="breaks">' + barsHtml('company', 'By company') + barsHtml('function', 'By department') + barsHtml('location', 'By location', null, 10) + '</section>'
+      : '<section class="breaks">' + barsHtml('industries', 'By industry ever worked in', null, 12) + barsHtml('industry', 'By current industry', null, 10) + barsHtml('band', 'By experience band', BAND_ORDER) +
       barsHtml('majorGroup', 'By major') + barsHtml('function', 'By function') + barsHtml('school', 'By university') + '</section>';
 
     var srt = sorted(rows);
     var extraHead = state.tab === 'interviewed' ? '<th>Interview date</th>' : state.tab === 'shortlisted' ? '<th>Interview</th>' : '';
     html += '<section class="card"><div class="cardhead"><h2>Candidates</h2><span class="muted">Showing ' + rows.length + ' of ' + total + '. Click a row for details.</span></div><div class="tablebox"><table class="pool"><thead><tr>' +
-      COLUMNS.map(function (c) { return '<th data-sort="' + c.key + '">' + esc(c.label) + (state.sort === c.key ? '<span class="ar">' + (state.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') + extraHead +
+      cols().map(function (c) { return '<th data-sort="' + c.key + '">' + esc(c.label) + (state.sort === c.key ? '<span class="ar">' + (state.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') + extraHead +
       '</tr></thead><tbody>' +
       (srt.length ? srt.map(function (c) {
         return '<tr class="row" data-id="' + esc(c.id) + '">' +
-          '<td><div class="nm">' + esc(c.name) + (state.tab === 'pool' && c.status ? ' <span class="pill st-' + esc(c.status) + '">' + esc(c.status === 'shortlisted' ? 'Shortlisted' : 'Interviewed') + '</span>' : '') + '</div><div class="sub">' + (safeUrl(c.linkedinUrl) ? '<a href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a>' : '') + (c.viewedAt ? '<span class="seen">Viewed</span>' : '') + '</div></td>' +
-          '<td title="' + esc(c.title) + '">' + esc(c.title) + '</td><td title="' + esc(c.company) + '">' + esc(c.company) + '</td>' +
-          '<td>' + esc(c.industry) + '</td><td>' + esc(c.function) + '</td><td>' + esc(c.school) + '</td>' +
-          '<td>' + esc(c.major) + (c.gucLink && c.gucLink !== 'Bachelor' ? ' <span class="pill flag">' + esc(c.gucLink) + '</span>' : '') + '</td>' +
-          '<td>' + esc(c.gradYear || '') + '</td><td><span class="pill">' + esc(c.band) + '</span></td><td>' + esc(c.location) + '</td>' + extraCell(c) + '</tr>';
-      }).join('') : '<tr><td colspan="' + (COLUMNS.length + 1) + '" class="empty">' + (state.all.some(function (c) { return inTab(c, state.tab); }) ? 'No candidates match these filters.' : 'No candidates in this tab yet.') + '</td></tr>') +
+          '<td><div class="nm">' + esc(c.name) + ((state.tab === 'pool' || state.tab === 'targeted') && c.status ? ' <span class="pill st-' + esc(c.status) + '">' + esc(c.status === 'shortlisted' ? 'Shortlisted' : 'Interviewed') + '</span>' : '') + '</div><div class="sub">' + (safeUrl(c.linkedinUrl) ? '<a href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a>' : '') + (c.viewedAt ? '<span class="seen">Viewed</span>' : '') + '</div></td>' +
+          cols().slice(1).map(function (col) { return cell(c, col.key); }).join('') + extraCell(c) + '</tr>';
+      }).join('') : '<tr><td colspan="' + (cols().length + 1) + '" class="empty">' + (state.all.some(function (c) { return inTab(c, state.tab); }) ? 'No candidates match these filters.' : 'No candidates in this tab yet.') + '</td></tr>') +
       '</tbody></table></div></section>' +
       '<p class="muted" style="font-size:12px">Industries come from the LinkedIn company page of every employer in each candidate\'s work history. Experience band is counted from the year of their first degree. <button class="btn small ghost" id="lock" style="margin-left:8px">Lock</button></p>';
 
@@ -358,9 +382,11 @@
     modal.innerHTML = '<div class="overlay" id="ov"><div class="dialog" role="dialog" aria-modal="true">' +
       '<div class="dhead"><div><div class="k">' + esc(c.function || 'Candidate') + '</div><h2>' + esc(c.name) + '</h2><div>' + esc([c.title, c.company].filter(Boolean).join(' at ')) + '</div></div><button class="x" id="cx" aria-label="Close">×</button></div>' +
       '<div class="dbody">' + statusBox(c) + '<div class="facts">' +
-      fact('Industry', c.industry) + fact('Company size', c.companySize) + fact('Location', c.location) +
-      fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) +
-      fact('Experience band', c.band) + fact('Batch', c.searchBatch) + fact('Added on', c.addedOn) +
+      (c.pool === 'targeted'
+        ? fact('Department', c.function) + fact('Location', c.location) + fact('Source', 'Targeted companies search') + fact('Batch', c.searchBatch) + fact('Added on', c.addedOn)
+        : fact('Industry', c.industry) + fact('Company size', c.companySize) + fact('Location', c.location) +
+          fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) +
+          fact('Experience band', c.band) + fact('Batch', c.searchBatch) + fact('Added on', c.addedOn)) +
       '</div>' + expHtml(c) + (safeUrl(c.linkedinUrl) ? '<a class="btn" href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" style="align-self:flex-start;text-decoration:none">Open LinkedIn profile</a>' : '') +
       '<div><div class="muted" style="font-size:12px;font-weight:600;margin-bottom:6px">Notes</div><div class="notes">' + (c.notes ? esc(c.notes) : '<span class="muted">No notes yet.</span>') + '</div></div></div>' +
       (isAdmin() ? '<div class="dfoot"><button class="btn danger small" id="del">Delete</button><div class="actions"><button class="btn small" id="ed">Edit</button></div></div>' : '') + '</div></div>';
