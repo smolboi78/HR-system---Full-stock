@@ -267,6 +267,7 @@
     });
     ['yf', 'yt'].forEach(function (id) {
       var el = document.getElementById(id);
+      if (!el) return; // the targeted-companies tab has no graduation year inputs
       el.addEventListener('change', function () { state[id === 'yf' ? 'yFrom' : 'yTo'] = el.value; render(); });
     });
     app.querySelectorAll('[data-msbtn]').forEach(function (b) {
