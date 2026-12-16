@@ -46,7 +46,8 @@ const LEVELS = ['hr', 'level1', 'level2'];
 // Furthest stage a candidate must have reached for the user to see them.
 // Hesham's level sees everything (general pool, targeted search, every funnel stage) but can only move people from Omar's shortlist onwards.
 const SEE_FROM = { hr: -1, level1: 0, level2: -1 };
-const fullView = (u) => u.level === 'hr' || u.level === 'level2';
+// Everyone signed in can see the general pool and every profile; what each level can MOVE is limited by MOVES.
+const fullView = (u) => u.level === 'hr' || u.level === 'level2' || u.level === 'level1';
 // Which moves each level can make: from stage -> allowed targets.
 const MOVES = {
   level1: { nesma: ['omar', 'rejected'], omar: ['nesma', 'rejected'] },

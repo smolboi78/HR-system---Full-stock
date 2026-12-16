@@ -132,7 +132,7 @@
   }
   function level() { return state.me ? state.me.level : ''; }
   function isHr() { return level() === 'hr'; }
-  function fullView() { return isHr() || level() === 'level2'; }
+  function fullView() { return isHr() || level() === 'level2' || level() === 'level1'; }
   function canSee(a) { return fullView() || FLOW.indexOf(a.furthest || a.stage) >= SEE_FROM[level()]; }
   function allowedMoves(stage) {
     if (isHr()) return HR_NEXT[stage] || [];
@@ -155,7 +155,7 @@
     var t = [];
     if (fullView()) {
       t.push({ key: 'pool', label: 'General pool', group: 'Pool' });
-      t.push({ key: 'targeted', label: 'Targeted companies search', group: 'Pool' });
+      if (level() !== 'level1') t.push({ key: 'targeted', label: 'Targeted companies search', group: 'Pool' });
     }
     state.stages.forEach(function (s) {
       if (s.key === 'rejected') return; // rejected before an interview: they stay in the pool with a label, no tab
