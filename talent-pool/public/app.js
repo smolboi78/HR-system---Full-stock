@@ -7,7 +7,7 @@
   var FLOW = ['nesma', 'omar', 'hesham', 'scheduled', 'interviewed', 'offer', 'hired'];
   var ENDED = ['not_interested', 'rejected_after', 'rejected'];
   var NEEDS_REASON = { rejected: 1, rejected_after: 1, not_interested: 1 };
-  var SEE_FROM = { hr: -1, level1: 0, level2: 1 };
+  var SEE_FROM = { hr: -1, level1: 0, level2: -1 };
   var MOVES = {
     level1: { nesma: ['omar', 'rejected'], omar: ['nesma', 'rejected'] },
     level2: {
@@ -122,7 +122,8 @@
   }
   function level() { return state.me ? state.me.level : ''; }
   function isHr() { return level() === 'hr'; }
-  function canSee(a) { return isHr() || FLOW.indexOf(a.furthest || a.stage) >= SEE_FROM[level()]; }
+  function fullView() { return isHr() || level() === 'level2'; }
+  function canSee(a) { return fullView() || FLOW.indexOf(a.furthest || a.stage) >= SEE_FROM[level()]; }
   function allowedMoves(stage) {
     if (isHr()) return HR_NEXT[stage] || [];
     return ((MOVES[level()] || {})[stage]) || [];
@@ -142,12 +143,12 @@
   // ---------- tabs ----------
   function tabs() {
     var t = [];
-    if (isHr()) {
+    if (fullView()) {
       t.push({ key: 'pool', label: 'General pool', group: 'Pool' });
       t.push({ key: 'targeted', label: 'Targeted companies search', group: 'Pool' });
     }
     state.stages.forEach(function (s) {
-      if (isHr() || level() === 'level1' || FLOW.indexOf(s.key) >= 1 || ENDED.indexOf(s.key) >= 0) t.push({ key: s.key, label: s.label, group: 'Funnel', stage: true });
+      if (fullView() || level() === 'level1' || FLOW.indexOf(s.key) >= 1 || ENDED.indexOf(s.key) >= 0) t.push({ key: s.key, label: s.label, group: 'Funnel', stage: true });
     });
     t.push({ key: 'ivlog', label: 'Interviews log', group: 'Records' });
     if (isHr()) {
@@ -330,8 +331,19 @@
     if (withYears) html += '<label>Graduation year<span class="yr"><input id="yf" type="number" placeholder="From" value="' + esc(state.yFrom) + '" class="' + (state.yFrom ? 'on' : '') + '"><input id="yt" type="number" placeholder="To" value="' + esc(state.yTo) + '" class="' + (state.yTo ? 'on' : '') + '"></span></label>';
     return html + '</div></section>';
   }
+  var REJ = { rejected: 1, rejected_after: 1 };
+  function rejectedBy(a) {
+    var who = String(a.reasonBy || '').replace(/\s*\(.*\)\s*$/, '').trim();
+    return who ? 'Rejected by ' + who : 'Rejected';
+  }
+  // A person counts as rejected in the pool when every role they were in ended in a rejection.
+  function isRejected(p) {
+    var apps = p.apps || [];
+    return apps.length > 0 && apps.every(function (a) { return ENDED.indexOf(a.stage) >= 0; }) && apps.some(function (a) { return REJ[a.stage]; });
+  }
   function activeChips(p) {
     return (p.apps || []).map(function (a) {
+      if (REJ[a.stage]) return '<span class="pill rejby" title="' + esc((a.reason || '') + (a.reasonBy ? ' (' + a.reasonBy + ')' : '')) + '">' + esc(rejectedBy(a)) + ' · ' + esc(a.roleTitle) + '</span>';
       return '<span class="pill st-' + esc(a.stage) + '" title="' + esc(a.roleTitle) + '">' + esc(stageLabel(a.stage)) + ' · ' + esc(a.roleTitle) + '</span>';
     }).join(' ');
   }
@@ -356,10 +368,10 @@
     var nSel = Object.keys(state.sel).length;
     var inFunnel = rows.filter(function (c) { return c.apps.some(function (a) { return ENDED.indexOf(a.stage) < 0; }); }).length;
     var html = hero('Every candidate Fullstock has found, from any university or source.',
-      '<button class="btn dark" id="add">Add candidate</button><button class="btn ghost" id="xls">Export to Excel</button>') +
+      (isHr() ? '<button class="btn dark" id="add">Add candidate</button>' : '') + '<button class="btn ghost" id="xls">Export to Excel</button>') +
       intro(t.label, t.key === 'targeted'
         ? 'People found by searching target companies directly (Q-commerce: Amazon, noon, Talabat, Breadfast, Rabbit). They are part of the general pool too.'
-        : 'Everyone we have headhunted or received, from any university. Tick candidates and add them to Nesma\'s shortlist for a role. Click a row to open the full profile.') +
+        : (isHr() ? 'Everyone we have headhunted or received, from any university. Tick candidates and add them to Nesma\'s shortlist for a role. Click a row to open the full profile.' : 'Everyone we have headhunted or received, from any university. Rows in red were rejected, with who rejected them. Click a row to open the full profile.')) +
       '<section class="kpis"><div class="kpi dark"><div class="l">Matching filters</div><div class="v">' + rows.length + '</div></div>' +
       '<div class="kpi"><div class="l">Total in this view</div><div class="v">' + total + '</div></div>' +
       '<div class="kpi"><div class="l">In the funnel now</div><div class="v">' + inFunnel + '</div><div class="h">Of the matching candidates</div></div>' +
@@ -370,12 +382,12 @@
     var srt = sortRows(rows, POOL_COLS);
     var shown = srt.slice(0, state.limit || 300);
     html += '<section class="card"><div class="cardhead"><h2>Candidates</h2><div class="actions">' +
-      (nSel ? '<span class="selinfo">' + nSel + ' selected</span><button class="btn small dark" id="toShort">Add to Nesma\'s shortlist</button><button class="btn small ghost" id="clrSel">Clear selection</button>' : '<span class="muted">Tick candidates to add them to a role.</span>') +
-      '</div></div><div class="tablebox"><table class="pool"><thead><tr><th class="ck"><input type="checkbox" id="ckAll" title="Select all shown"></th>' +
+      (!isHr() ? '<span class="muted">View only. Rows in red were rejected.</span>' : nSel ? '<span class="selinfo">' + nSel + ' selected</span><button class="btn small dark" id="toShort">Add to Nesma\'s shortlist</button><button class="btn small ghost" id="clrSel">Clear selection</button>' : '<span class="muted">Tick candidates to add them to a role.</span>') +
+      '</div></div><div class="tablebox"><table class="pool"><thead><tr>' + (isHr() ? '<th class="ck"><input type="checkbox" id="ckAll" title="Select all shown"></th>' : '') +
       POOL_COLS.map(function (c) { return '<th data-sort="' + c.key + '">' + esc(c.label) + (state.sort === c.key ? '<span class="ar">' + (state.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') +
       '</tr></thead><tbody>' +
       (shown.length ? shown.map(function (c) {
-        return '<tr class="row" data-id="' + esc(c.id) + '"><td class="ck" data-stop><input type="checkbox" data-ck="' + esc(c.id) + '"' + (state.sel[c.id] ? ' checked' : '') + '></td>' +
+        return '<tr class="row' + (isRejected(c) ? ' rej' : '') + '" data-id="' + esc(c.id) + '">' + (isHr() ? '<td class="ck" data-stop><input type="checkbox" data-ck="' + esc(c.id) + '"' + (state.sel[c.id] ? ' checked' : '') + '></td>' : '') +
           '<td><div class="nm">' + esc(c.name) + '</div><div class="sub">' + (safeUrl(c.linkedinUrl) ? '<a href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a>' : '') + ' ' + activeChips(c) + '</div></td>' +
           '<td title="' + esc(c.title) + '">' + esc(c.title) + '</td><td title="' + esc(c.company) + '">' + esc(c.company) + '</td><td>' + esc(c.industry) + '</td><td>' + esc(c.function) + '</td>' +
           '<td>' + esc(c.school) + '</td><td>' + esc(c.gradYear || '') + '</td><td>' + (c.band ? '<span class="pill">' + esc(c.band) + '</span>' : '') + '</td><td>' + esc(c.location) + '</td></tr>';
@@ -435,7 +447,7 @@
         return '<button class="chip' + (state.roleF.indexOf(rid) >= 0 ? ' on' : '') + '" data-role="' + esc(rid) + '">' + esc(roleTitle(rid)) + ' <em>' + roleIds[rid] + '</em></button>';
       }).join('') + '</div><label class="search1">Search<input id="q" type="search" placeholder="Name, company, reason..." value="' + esc(state.q) + '"></label></section>';
     html += '<section class="card"><div class="cardhead"><h2>' + rows.length + ' candidate' + (rows.length === 1 ? '' : 's') + '</h2><div class="actions">' +
-      (moves.length ? (nSel ? '<span class="selinfo">' + nSel + ' selected</span>' + moves.map(function (to) {
+      (moves.length ? (!isHr() ? '<span class="muted">View only. Rows in red were rejected.</span>' : nSel ? '<span class="selinfo">' + nSel + ' selected</span>' + moves.map(function (to) {
         return '<button class="btn small ' + (NEEDS_REASON[to] ? 'danger' : 'dark') + '" data-bulk="' + to + '">' + esc(moveBtnLabel(to)) + '</button>';
       }).join('') : '<span class="muted">Tick candidates to move or reject them.</span>') : '<span class="muted">View only at this stage.</span>') +
       '</div></div><div class="tablebox"><table class="pool"><thead><tr>' + (moves.length ? '<th class="ck"><input type="checkbox" id="ckAll"></th>' : '') +

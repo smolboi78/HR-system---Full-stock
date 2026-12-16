@@ -43,7 +43,9 @@ const flowIdx = (k) => FLOW.indexOf(k);
 // Access levels. hr = Nesma (everything). level1 = Omar. level2 = Hesham.
 const LEVELS = ['hr', 'level1', 'level2'];
 // Furthest stage a candidate must have reached for the user to see them.
-const SEE_FROM = { hr: -1, level1: 0, level2: 1 };
+// Hesham's level sees everything (general pool, targeted search, every funnel stage) but can only move people from Omar's shortlist onwards.
+const SEE_FROM = { hr: -1, level1: 0, level2: -1 };
+const fullView = (u) => u.level === 'hr' || u.level === 'level2';
 // Which moves each level can make: from stage -> allowed targets.
 const MOVES = {
   level1: { nesma: ['omar', 'rejected'], omar: ['nesma', 'rejected'] },
@@ -62,7 +64,7 @@ function canMove(user, from, to) {
   return (m[from] || []).includes(to);
 }
 function canSee(user, app) {
-  if (user.level === 'hr') return true;
+  if (fullView(user)) return true;
   return flowIdx(app.furthest || app.stage) >= SEE_FROM[user.level];
 }
 
@@ -356,7 +358,7 @@ function visibleApps(user, candidateId) {
 app.get('/api/candidates', (req, res) => {
   const apps = visibleApps(req.user);
   let people;
-  if (req.user.level === 'hr') {
+  if (fullView(req.user)) {
     people = db.prepare('SELECT * FROM candidates ORDER BY name COLLATE NOCASE').all();
   } else {
     const ids = new Set(apps.map((a) => a.candidateId));
@@ -375,11 +377,11 @@ app.get('/api/candidates/:id', (req, res) => {
   const p = getPerson(req.params.id);
   if (!p) return res.status(404).json({ error: 'Not found.' });
   const apps = visibleApps(req.user, p.id);
-  if (req.user.level !== 'hr' && !apps.length) return res.status(404).json({ error: 'Not found.' });
+  if (!fullView(req.user) && !apps.length) return res.status(404).json({ error: 'Not found.' });
   if (req.user.level === 'level2' && !p.viewedAt) db.prepare('UPDATE candidates SET viewedAt = ? WHERE id = ?').run(now(), p.id);
   const roleIds = new Set(apps.map((a) => a.roleId));
   let events = db.prepare('SELECT e.*, r.title AS roleTitle FROM events e LEFT JOIN roles r ON r.id = e.roleId WHERE e.candidateId = ? ORDER BY e.at DESC').all(p.id);
-  if (req.user.level !== 'hr') events = events.filter((e) => !e.roleId || roleIds.has(e.roleId));
+  if (!fullView(req.user)) events = events.filter((e) => !e.roleId || roleIds.has(e.roleId));
   const interviews = db.prepare('SELECT i.*, r.title AS roleTitle FROM interviews i LEFT JOIN roles r ON r.id = i.roleId WHERE i.candidateId = ? ORDER BY i.date DESC').all(p.id);
   const files = db.prepare('SELECT id, kind, fileName, uploadedAt, uploadedBy FROM files WHERE candidateId = ? ORDER BY uploadedAt DESC').all(p.id);
   res.json({ candidate: p, applications: apps, events, interviews, files });
@@ -496,7 +498,7 @@ app.post('/api/candidates/:id/notes', (req, res) => {
   const text = str((req.body || {}).text);
   if (!p) return res.status(404).json({ error: 'Not found.' });
   if (!text) return res.status(400).json({ error: 'Write a note first.' });
-  if (req.user.level !== 'hr' && !visibleApps(req.user, p.id).length) return res.status(404).json({ error: 'Not found.' });
+  if (!fullView(req.user) && !visibleApps(req.user, p.id).length) return res.status(404).json({ error: 'Not found.' });
   const roleId = str((req.body || {}).roleId);
   logEvent({ candidateId: p.id, roleId, type: 'note', byName: req.user.name, byLevel: req.user.level, text });
   res.json({ ok: true });
@@ -659,7 +661,7 @@ function ivClean(b) {
 app.get('/api/interviews', (req, res) => {
   let rows = db.prepare(`SELECT i.*, r.title AS roleTitle, c.name, c.title AS lastPosition, c.company AS lastCompany
     FROM interviews i JOIN candidates c ON c.id = i.candidateId LEFT JOIN roles r ON r.id = i.roleId ORDER BY i.date DESC`).all();
-  if (req.user.level !== 'hr') {
+  if (!fullView(req.user)) {
     const ok = new Set(visibleApps(req.user).map((a) => a.candidateId));
     rows = rows.filter((r) => ok.has(r.candidateId));
   }
@@ -705,7 +707,7 @@ app.post('/api/candidates/:id/files', hrOnly, (req, res) => {
 app.get('/api/files/:id', (req, res) => {
   const f = db.prepare('SELECT * FROM files WHERE id = ?').get(req.params.id);
   if (!f) return res.status(404).json({ error: 'Not found.' });
-  if (req.user.level !== 'hr' && !visibleApps(req.user, f.candidateId).length) return res.status(404).json({ error: 'Not found.' });
+  if (!fullView(req.user) && !visibleApps(req.user, f.candidateId).length) return res.status(404).json({ error: 'Not found.' });
   const m = f.data.match(/^data:([^;]+);base64,(.*)$/s);
   if (!m) return res.status(500).json({ error: 'File is damaged.' });
   res.setHeader('Content-Type', m[1]);
