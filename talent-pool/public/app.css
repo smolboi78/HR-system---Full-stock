@@ -220,3 +220,12 @@ table.pool tr.rej:hover td{background:#F9DADA}
 table.pool tr.rej .nm{color:#A11D1D}
 .pill.rejby{background:#C62828;color:#fff;font-weight:600}
 .pill.rejlab{background:#fff;color:#A11D1D;border:1px solid #E3A1A1;font-weight:600}
+.choice{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
+.chopt{flex:1;min-width:200px;display:flex;gap:10px;align-items:flex-start;border:1px solid var(--field);border-radius:12px;padding:12px;cursor:pointer;color:var(--ink);font-weight:400}
+.chopt:has(input:checked){border-color:var(--ink);background:#E9F7FD}
+.chopt input{margin-top:3px;accent-color:var(--ink)}
+.chopt span{display:flex;flex-direction:column;gap:2px;font-size:14px}
+.chopt em{font-style:normal;color:var(--muted);font-size:12px}
+.pill.nx-phone{background:#FFF4CF;color:#6B5200;font-weight:600}
+.pill.nx-int{background:#DFF3EC;color:#145C43;font-weight:600}
+.phonebox{margin-top:8px;background:#FFF9E6;border-radius:8px;padding:8px 10px;font-size:13px;white-space:pre-wrap}

@@ -438,6 +438,10 @@
       return true;
     });
   }
+  function nextPill(a) {
+    if (!a.nextStep || (a.stage !== 'hesham' && a.stage !== 'scheduled')) return '';
+    return a.nextStep === 'phone' ? ' <span class="pill nx-phone" title="' + esc(a.phoneNotes || '') + '">Phone interview first</span>' : ' <span class="pill nx-int">Interview right away</span>';
+  }
   function moveBtnLabel(to) {
     return { rejected: 'Reject', rejected_after: 'Reject after interview', not_interested: 'Not interested', scheduled: 'Schedule interview' }[to] || ('Move to ' + stageLabel(to));
   }
@@ -472,7 +476,7 @@
       (srt.length ? srt.map(function (a) {
         var p = state.byId[a.candidateId] || {};
         return '<tr class="row' + (a.onHold ? ' hold' : '') + '" data-id="' + esc(p.id) + '">' + (moves.length ? '<td class="ck" data-stop><input type="checkbox" data-ck="' + esc(a.id) + '"' + (state.sel[a.id] ? ' checked' : '') + '></td>' : '') +
-          '<td><div class="nm">' + esc(p.name) + (a.onHold ? ' <span class="pill hold">On hold</span>' : '') + '</div><div class="sub">' + (safeUrl(p.linkedinUrl) ? '<a href="' + esc(p.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a>' : '') + (p.interviews ? ' <span class="seen">' + p.interviews + ' interview' + (p.interviews > 1 ? 's' : '') + '</span>' : '') + '</div></td>' +
+          '<td><div class="nm">' + esc(p.name) + (a.onHold ? ' <span class="pill hold">On hold</span>' : '') + nextPill(a) + '</div><div class="sub">' + (safeUrl(p.linkedinUrl) ? '<a href="' + esc(p.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a>' : '') + (p.interviews ? ' <span class="seen">' + p.interviews + ' interview' + (p.interviews > 1 ? 's' : '') + '</span>' : '') + '</div></td>' +
           '<td><b>' + esc(a.roleTitle) + '</b></td><td title="' + esc(p.title) + '">' + esc(p.title) + '</td><td title="' + esc(p.company) + '">' + esc(p.company) + '</td><td>' + esc(p.school) + '</td><td>' + (p.band ? '<span class="pill">' + esc(p.band) + '</span>' : '') + '</td>' +
           (t.key === 'scheduled' ? '<td>' + esc(fmtDate(a.interviewAt)) + '</td>' : '') +
           (ended ? '<td class="reason" title="' + esc(a.reason) + '">' + esc(a.reason) + '</td><td>' + esc(a.reasonBy) + '</td><td>' + esc(stageLabel(a.endedFrom)) + '</td>' : '') +
@@ -530,17 +534,34 @@
       return p ? esc(p.name) + ' <span class="muted">(' + esc(a.roleTitle) + ')</span>' : '';
     });
     var needR = NEEDS_REASON[to];
+    var askNext = to === 'hesham' && appIds.some(function (id) { var a = state.apps.filter(function (x) { return x.id === id; })[0]; return a && a.stage === 'omar'; });
     var body = '<div class="movelist">' + names.join('<br>') + '</div>' +
+      (askNext ? '<div class="fld">Next step (required)<div class="choice">' +
+        '<label class="chopt"><input type="radio" name="mvnext" value="interview"><span><b>Interview right away</b><em>Book the interview directly.</em></span></label>' +
+        '<label class="chopt"><input type="radio" name="mvnext" value="phone"><span><b>Phone interview first</b><em>Nesma calls them first.</em></span></label></div></div>' +
+        '<label class="fld" id="mvphoneBox" hidden>What do you want to find out in the phone interview? (required)<textarea id="mvphone" rows="3" placeholder="e.g. current package, notice period, why he left his last job, experience with cold chain"></textarea></label>' : '') +
       (to === 'scheduled' ? '<label class="fld">Interview date and time<input type="datetime-local" id="mvdate"></label>' : '') +
-      '<label class="fld">' + (needR ? 'Reason (required)' : 'Note (optional)') + '<textarea id="mvreason" rows="3" placeholder="' + (needR ? 'Why? This is saved on the profile and shown in the Rejected tab.' : '') + '"></textarea></label><div class="err" id="mverr"></div>';
+      '<label class="fld">' + (needR ? 'Reason (required)' : 'Note (optional)') + '<textarea id="mvreason" rows="3" placeholder="' + (needR ? 'Why? This is saved on the profile and shown in the pool.' : '') + '"></textarea></label><div class="err" id="mverr"></div>';
     dialog(moveBtnLabel(to), appIds.length + ' candidate' + (appIds.length > 1 ? 's' : ''), body,
       '<span></span><div class="actions"><button class="btn ghost small" id="mvno">Cancel</button><button class="btn small ' + (needR ? 'danger' : 'dark') + '" id="mvgo">' + esc(moveBtnLabel(to)) + '</button></div>');
     on('mvno', closeModal);
+    modal.querySelectorAll('input[name=mvnext]').forEach(function (r) {
+      r.onchange = function () { document.getElementById('mvphoneBox').hidden = r.value !== 'phone' || !r.checked; };
+    });
     on('mvgo', function () {
       var reason = document.getElementById('mvreason').value.trim();
       if (needR && !reason) { document.getElementById('mverr').textContent = 'Write the reason first. It is required.'; return; }
       var d = document.getElementById('mvdate');
       var body = { ids: appIds, to: to, reason: reason };
+      if (askNext) {
+        var pick = modal.querySelector('input[name=mvnext]:checked');
+        if (!pick) { document.getElementById('mverr').textContent = 'Choose "Interview right away" or "Phone interview first".'; return; }
+        body.nextStep = pick.value;
+        if (pick.value === 'phone') {
+          body.phoneNotes = document.getElementById('mvphone').value.trim();
+          if (!body.phoneNotes) { document.getElementById('mverr').textContent = 'Write what you want to find out in the phone interview.'; return; }
+        }
+      }
       if (d && d.value) body.interviewAt = d.value;
       var go = function () {
         return api('POST', '/api/applications/move', body).then(function (r) {
@@ -631,7 +652,8 @@
     var appsHtml = d.applications.length ? d.applications.map(function (a) {
       var moves = allowedMoves(a.stage);
       return '<div class="appcard' + (ENDED.indexOf(a.stage) >= 0 ? ' ended' : '') + '"><div class="apphead"><div><b>' + esc(a.roleTitle) + '</b> <span class="pill st-' + esc(a.stage) + '">' + esc(stageLabel(a.stage)) + '</span>' +
-        (a.onHold ? ' <span class="pill hold">On hold' + (a.holdNote ? ': ' + esc(a.holdNote) : '') + '</span>' : '') +
+        (a.onHold ? ' <span class="pill hold">On hold' + (a.holdNote ? ': ' + esc(a.holdNote) : '') + '</span>' : '') + nextPill(a) +
+        (a.nextStep === 'phone' && a.phoneNotes ? '<div class="phonebox"><b>Hesham wants to find out on the phone:</b> ' + esc(a.phoneNotes) + '</div>' : '') +
         '<div class="sub">Since ' + esc(fmtDate(a.stageAt)) + (a.stageBy ? ' · by ' + esc(a.stageBy) : '') + (a.interviewAt ? ' · Interview ' + esc(fmtDate(a.interviewAt)) : '') + '</div>' +
         (a.criteria ? (function () { try { var cr = JSON.parse(a.criteria); return '<div class="sub">' + (a.score != null ? 'Screening score ' + esc(a.score) + ' · ' : '') + cr.map(function (x) { return esc(x.q) + ': <b>' + esc(x.verdict) + '</b>'; }).join(' · ') + '</div>'; } catch (e) { return ''; } })() : '') +
         (a.reason ? '<div class="reasonbox"><b>Reason' + (a.reasonBy ? ' (' + esc(a.reasonBy) + ', at ' + esc(stageLabel(a.endedFrom)) + ')' : '') + ':</b> ' + esc(a.reason) + '</div>' : '') +

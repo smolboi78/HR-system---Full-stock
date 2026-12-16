@@ -142,6 +142,11 @@ const have = db.prepare('PRAGMA table_info(candidates)').all().map((c) => c.name
 ['industries', 'experience', 'viewedAt', 'status', 'statusAt', 'statusBy', 'interviewDate', 'pool',
   'phone', 'email', 'package', 'expectedPackage', 'noticePeriod', 'source', 'referredBy', 'legacyKey']
   .forEach((c) => { if (!have.includes(c)) db.exec(`ALTER TABLE candidates ADD COLUMN ${c} TEXT`); });
+// Hesham's choice when he takes someone from Omar's shortlist: 'interview' (interview right away) or 'phone' (phone interview first),
+// with what he wants to find out on the phone.
+const haveApp = db.prepare('PRAGMA table_info(applications)').all().map((c) => c.name);
+['nextStep', 'phoneNotes'].forEach((c) => { if (!haveApp.includes(c)) db.exec(`ALTER TABLE applications ADD COLUMN ${c} TEXT`); });
+const NEXT_LABEL = { interview: 'Interview right away', phone: 'Phone interview first' };
 
 // Every field a person row can hold.
 const FIELDS = [
@@ -260,7 +265,7 @@ function notifyMoves(moved, actor) {
     if (!level) return;
     const list = byStage[stage];
     const users = db.prepare('SELECT * FROM users WHERE level = ? AND active = 1 AND notify = 1').all(level);
-    const lines = list.map((m) => `- ${m.name}${m.title ? ` (${m.title}${m.company ? ' at ' + m.company : ''})` : ''}, for ${m.role}`);
+    const lines = list.map((m) => `- ${m.name}${m.title ? ` (${m.title}${m.company ? ' at ' + m.company : ''})` : ''}, for ${m.role}${m.next ? `: ${m.next}` : ''}`);
     const subject = `${list.length} new candidate${list.length > 1 ? 's' : ''} in ${STAGE_LABEL[stage]}`;
     users.forEach((u) => {
       if (u.id === actor.id) return;
@@ -590,6 +595,12 @@ app.post('/api/applications/move', (req, res) => {
   if (!ids.length) return res.status(400).json({ error: 'Choose at least one candidate.' });
   if (NEEDS_REASON[to] && !reason) return res.status(400).json({ error: 'Write the reason first. It is required.' });
   const interviewAt = str(b.interviewAt);
+  const nextStep = NEXT_LABEL[b.nextStep] ? b.nextStep : null;
+  const phoneNotes = str(b.phoneNotes);
+  if (to === 'hesham' && ids.some((id) => (getApp(id) || {}).stage === 'omar')) {
+    if (!nextStep) return res.status(400).json({ error: 'Choose "Interview right away" or "Phone interview first".' });
+    if (nextStep === 'phone' && !phoneNotes) return res.status(400).json({ error: 'Write what you want to find out in the phone interview.' });
+  }
   const errors = [], moved = [];
   db.exec('BEGIN');
   try {
@@ -606,8 +617,13 @@ app.post('/api/applications/move', (req, res) => {
         .run(to, furthest, ended ? reason : null, ended ? req.user.name : null, ended ? a.stage : null,
           interviewAt, ended ? 1 : 0, t, req.user.name, t, a.id);
       logEvent({ candidateId: a.candidateId, roleId: a.roleId, type: 'move', byName: req.user.name, byLevel: req.user.level,
-        fromStage: a.stage, toStage: to, text: reason || (to === 'scheduled' && interviewAt ? `Interview on ${interviewAt.replace('T', ' ')}` : null) });
-      moved.push({ to, name: p.name, title: p.title, company: p.company, role: getRole(a.roleId).title });
+        fromStage: a.stage, toStage: to, text: reason || (to === 'scheduled' && interviewAt ? `Interview on ${interviewAt.replace('T', ' ')}` : null)
+          || (to === 'hesham' && a.stage === 'omar' && nextStep ? NEXT_LABEL[nextStep] + (nextStep === 'phone' ? `. Find out: ${phoneNotes}` : '') : null) });
+      if (to === 'hesham' && a.stage === 'omar' && nextStep) {
+        db.prepare('UPDATE applications SET nextStep = ?, phoneNotes = ? WHERE id = ?').run(nextStep, nextStep === 'phone' ? phoneNotes : null, a.id);
+      }
+      moved.push({ to, name: p.name, title: p.title, company: p.company, role: getRole(a.roleId).title,
+        next: to === 'hesham' && a.stage === 'omar' && nextStep ? NEXT_LABEL[nextStep] + (nextStep === 'phone' ? ` (find out: ${phoneNotes})` : '') : '' });
     });
     if (errors.length && !moved.length) { db.exec('ROLLBACK'); return res.status(400).json({ error: errors.join(' ') }); }
     db.exec('COMMIT');
@@ -624,7 +640,8 @@ app.patch('/api/applications/:id', (req, res) => {
   const a = getApp(req.params.id);
   if (!a || !canSee(req.user, a)) return res.status(404).json({ error: 'Not found.' });
   const b = req.body || {};
-  if (req.user.level !== 'hr' && Object.keys(b).some((k) => k !== 'rank')) return res.status(403).json({ error: 'Only HR can do this.' });
+  const okKeys = req.user.level === 'level2' ? ['rank', 'nextStep', 'phoneNotes'] : ['rank'];
+  if (req.user.level !== 'hr' && Object.keys(b).some((k) => !okKeys.includes(k))) return res.status(403).json({ error: 'Only HR can do this.' });
   const sets = [], vals = [];
   if ('onHold' in b) { sets.push('onHold = ?'); vals.push(b.onHold ? 1 : 0); }
   if ('holdNote' in b) { sets.push('holdNote = ?'); vals.push(str(b.holdNote)); }
@@ -636,6 +653,8 @@ app.patch('/api/applications/:id', (req, res) => {
   if ('reasonBy' in b) { sets.push('reasonBy = ?'); vals.push(str(b.reasonBy)); }
   if ('endedFrom' in b && (b.endedFrom === null || STAGE_KEYS.includes(b.endedFrom))) { sets.push('endedFrom = ?'); vals.push(b.endedFrom); }
   if ('furthest' in b && FLOW.includes(b.furthest)) { sets.push('furthest = ?'); vals.push(b.furthest); }
+  if ('nextStep' in b && (b.nextStep === null || NEXT_LABEL[b.nextStep])) { sets.push('nextStep = ?'); vals.push(b.nextStep); }
+  if ('phoneNotes' in b) { sets.push('phoneNotes = ?'); vals.push(str(b.phoneNotes)); }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update.' });
   db.prepare(`UPDATE applications SET ${sets.join(', ')}, updatedAt = ? WHERE id = ?`).run(...vals, now(), a.id);
   if ('reason' in b) logEvent({ candidateId: a.candidateId, roleId: a.roleId, type: 'note', byName: req.user.name, byLevel: req.user.level, text: `Reason updated: ${str(b.reason) || '(cleared)'}` });
