@@ -205,3 +205,5 @@ td.acts{display:flex;gap:6px;flex-wrap:wrap;max-width:none!important;overflow:vi
 .side .tab.on.end{color:var(--ink)}
 .mssearch{width:100%;height:36px;border:1px solid var(--field);border-radius:8px;padding:0 10px;margin:0 0 6px;font-size:13px;position:sticky;top:-6px;background:#fff;z-index:1}
 .msnone{padding:8px;color:var(--muted);font-size:13px}
+.filters .mspanel input.mssearch{display:block;width:100%;height:38px;margin:0 0 6px;padding:0 10px;border:1px solid var(--field);border-radius:8px;font-size:14px;font-weight:400;color:var(--ink);background:#fff;accent-color:auto}
+.filters .mspanel input.mssearch:focus{outline:2px solid var(--brand);outline-offset:0}
