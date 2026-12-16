@@ -229,3 +229,6 @@ table.pool tr.rej .nm{color:#A11D1D}
 .pill.nx-phone{background:#FFF4CF;color:#6B5200;font-weight:600}
 .pill.nx-int{background:#DFF3EC;color:#145C43;font-weight:600}
 .phonebox{margin-top:8px;background:#FFF9E6;border-radius:8px;padding:8px 10px;font-size:13px;white-space:pre-wrap}
+.phonebox.fb{background:#E9F7FD}
+.phonebox div{margin-top:4px}
+table.pool td .nm{white-space:normal}

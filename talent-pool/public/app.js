@@ -4,7 +4,7 @@
 
   // ---------- constants ----------
   var BAND_ORDER = ['Junior w/ experience (3-5)', 'Mid (6-10)', 'Senior (10+)', 'Early (<3 yrs)', 'Unknown'];
-  var FLOW = ['nesma', 'omar', 'hesham', 'scheduled', 'interviewed', 'offer', 'hired'];
+  var FLOW = ['nesma', 'omar', 'hesham', 'phoned', 'scheduled', 'interviewed', 'offer', 'hired'];
   var ENDED = ['not_interested', 'rejected_after', 'rejected'];
   var NEEDS_REASON = { rejected: 1, rejected_after: 1, not_interested: 1 };
   var SEE_FROM = { hr: -1, level1: 0, level2: -1 };
@@ -13,6 +13,7 @@
     level2: {
       omar: ['hesham', 'rejected'],
       hesham: ['omar', 'scheduled', 'rejected', 'not_interested'],
+      phoned: ['scheduled', 'rejected'],
       scheduled: ['hesham', 'interviewed', 'rejected_after', 'not_interested'],
       interviewed: ['offer', 'rejected_after', 'not_interested'],
       offer: ['hired', 'not_interested', 'rejected_after']
@@ -22,7 +23,8 @@
   var HR_NEXT = {
     nesma: ['omar', 'rejected'],
     omar: ['hesham', 'nesma', 'rejected'],
-    hesham: ['scheduled', 'omar', 'rejected', 'not_interested'],
+    hesham: ['phoned', 'scheduled', 'omar', 'rejected', 'not_interested'],
+    phoned: ['scheduled', 'rejected', 'hesham'],
     scheduled: ['interviewed', 'rejected_after', 'not_interested', 'hesham'],
     interviewed: ['offer', 'rejected_after', 'not_interested'],
     offer: ['hired', 'not_interested', 'rejected_after'],
@@ -35,7 +37,8 @@
   var STAGE_DESC = {
     nesma: "Candidates Nesma picked from the pool for a role. Omar reviews them here: move the ones he wants to Omar's shortlist, reject the rest with a reason.",
     omar: "Omar's picks. Hesham reviews them here: move the ones he wants to Hesham's shortlist, reject the rest with a reason.",
-    hesham: "Hesham's picks, ready for interviews. Set the interview date to move them to Interview scheduled.",
+    hesham: "Hesham's picks. \"Interview right away\" people go straight to Interview scheduled. \"Phone interview first\" people get a phone screen, then Nesma moves them to Phone screening done with the feedback.",
+    phoned: 'Phone screen done, with the feedback. Hesham reads it and either books the interview or rejects with a reason.',
     scheduled: 'Interviews booked. After the interview, move them to Interviewed & shortlisted or Rejected after interview.',
     interviewed: 'Interviewed and still in the running.',
     offer: 'An offer is out or being prepared.',
@@ -439,11 +442,11 @@
     });
   }
   function nextPill(a) {
-    if (!a.nextStep || (a.stage !== 'hesham' && a.stage !== 'scheduled')) return '';
+    if (!a.nextStep || ['hesham', 'phoned', 'scheduled'].indexOf(a.stage) < 0) return '';
     return a.nextStep === 'phone' ? ' <span class="pill nx-phone" title="' + esc(a.phoneNotes || '') + '">Phone interview first</span>' : ' <span class="pill nx-int">Interview right away</span>';
   }
   function moveBtnLabel(to) {
-    return { rejected: 'Reject', rejected_after: 'Reject after interview', not_interested: 'Not interested', scheduled: 'Schedule interview' }[to] || ('Move to ' + stageLabel(to));
+    return { rejected: 'Reject', rejected_after: 'Reject after interview', not_interested: 'Not interested', scheduled: 'Schedule interview', phoned: 'Phone screening done' }[to] || ('Move to ' + stageLabel(to));
   }
   function renderStage(t) {
     var all = state.apps.filter(function (a) { return a.stage === t.key; });
@@ -455,6 +458,7 @@
     var moves = allowedMoves(t.key);
     var cols = [{ key: 'name', label: 'Name' }, { key: 'roleTitle', label: 'Role' }, { key: 'title', label: 'Current title' }, { key: 'company', label: 'Company' }, { key: 'school', label: 'University' }, { key: 'band', label: 'Band' }];
     if (t.key === 'scheduled') cols.push({ key: 'interviewAt', label: 'Interview' });
+    if (t.key === 'phoned') cols.push({ key: 'phoneFeedback', label: 'Phone screening feedback' });
     if (ended) cols.push({ key: 'reason', label: 'Reason' }, { key: 'reasonBy', label: 'By' }, { key: 'endedFrom', label: 'At stage' });
     cols.push({ key: 'stageAt', label: 'In this stage since' });
     var get = function (a, k) { var p = state.byId[a.candidateId] || {}; return k in a && ['name', 'title', 'company', 'school', 'band'].indexOf(k) < 0 ? a[k] : p[k]; };
@@ -479,6 +483,7 @@
           '<td><div class="nm">' + esc(p.name) + (a.onHold ? ' <span class="pill hold">On hold</span>' : '') + nextPill(a) + '</div><div class="sub">' + (safeUrl(p.linkedinUrl) ? '<a href="' + esc(p.linkedinUrl) + '" target="_blank" rel="noopener" data-stop>LinkedIn</a>' : '') + (p.interviews ? ' <span class="seen">' + p.interviews + ' interview' + (p.interviews > 1 ? 's' : '') + '</span>' : '') + '</div></td>' +
           '<td><b>' + esc(a.roleTitle) + '</b></td><td title="' + esc(p.title) + '">' + esc(p.title) + '</td><td title="' + esc(p.company) + '">' + esc(p.company) + '</td><td>' + esc(p.school) + '</td><td>' + (p.band ? '<span class="pill">' + esc(p.band) + '</span>' : '') + '</td>' +
           (t.key === 'scheduled' ? '<td>' + esc(fmtDate(a.interviewAt)) + '</td>' : '') +
+          (t.key === 'phoned' ? '<td class="reason" title="' + esc(a.phoneFeedback) + '">' + esc(a.phoneFeedback) + '</td>' : '') +
           (ended ? '<td class="reason" title="' + esc(a.reason) + '">' + esc(a.reason) + '</td><td>' + esc(a.reasonBy) + '</td><td>' + esc(stageLabel(a.endedFrom)) + '</td>' : '') +
           '<td>' + esc(fmtDate(a.stageAt)) + (a.stageBy ? '<div class="sub">by ' + esc(a.stageBy) + '</div>' : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="' + (cols.length + 1) + '" class="empty">' + (all.length ? 'No candidates match.' : 'Nobody here yet.') + '</td></tr>') +
@@ -535,7 +540,10 @@
     });
     var needR = NEEDS_REASON[to];
     var askNext = to === 'hesham' && appIds.some(function (id) { var a = state.apps.filter(function (x) { return x.id === id; })[0]; return a && a.stage === 'omar'; });
+    var qs = to === 'phoned' ? appIds.map(function (id) { var a = state.apps.filter(function (x) { return x.id === id; })[0]; return a && a.phoneNotes ? '<div><b>' + esc((state.byId[a.candidateId] || {}).name) + ':</b> ' + esc(a.phoneNotes) + '</div>' : ''; }).join('') : '';
     var body = '<div class="movelist">' + names.join('<br>') + '</div>' +
+      (to === 'phoned' ? (qs ? '<div class="phonebox"><b>What Hesham wanted to find out</b>' + qs + '</div>' : '') +
+        '<label class="fld">Phone screening feedback (required)<textarea id="mvfeedback" rows="5" placeholder="What came out of the call: answers to Hesham\'s questions, current package, notice period, impressions"></textarea></label>' : '') +
       (askNext ? '<div class="fld">Next step (required)<div class="choice">' +
         '<label class="chopt"><input type="radio" name="mvnext" value="interview"><span><b>Interview right away</b><em>Book the interview directly.</em></span></label>' +
         '<label class="chopt"><input type="radio" name="mvnext" value="phone"><span><b>Phone interview first</b></span></label></div></div>' +
@@ -553,6 +561,10 @@
       if (needR && !reason) { document.getElementById('mverr').textContent = 'Write the reason first. It is required.'; return; }
       var d = document.getElementById('mvdate');
       var body = { ids: appIds, to: to, reason: reason };
+      if (to === 'phoned') {
+        body.phoneFeedback = document.getElementById('mvfeedback').value.trim();
+        if (!body.phoneFeedback) { document.getElementById('mverr').textContent = 'Write the phone screening feedback first.'; return; }
+      }
       if (askNext) {
         var pick = modal.querySelector('input[name=mvnext]:checked');
         if (!pick) { document.getElementById('mverr').textContent = 'Choose "Interview right away" or "Phone interview first".'; return; }
@@ -654,6 +666,7 @@
       return '<div class="appcard' + (ENDED.indexOf(a.stage) >= 0 ? ' ended' : '') + '"><div class="apphead"><div><b>' + esc(a.roleTitle) + '</b> <span class="pill st-' + esc(a.stage) + '">' + esc(stageLabel(a.stage)) + '</span>' +
         (a.onHold ? ' <span class="pill hold">On hold' + (a.holdNote ? ': ' + esc(a.holdNote) : '') + '</span>' : '') + nextPill(a) +
         (a.nextStep === 'phone' && a.phoneNotes ? '<div class="phonebox"><b>Hesham wants to find out on the phone:</b> ' + esc(a.phoneNotes) + '</div>' : '') +
+        (a.phoneFeedback ? '<div class="phonebox fb"><b>Phone screening feedback:</b> ' + esc(a.phoneFeedback) + '</div>' : '') +
         '<div class="sub">Since ' + esc(fmtDate(a.stageAt)) + (a.stageBy ? ' · by ' + esc(a.stageBy) : '') + (a.interviewAt ? ' · Interview ' + esc(fmtDate(a.interviewAt)) : '') + '</div>' +
         (a.criteria ? (function () { try { var cr = JSON.parse(a.criteria); return '<div class="sub">' + (a.score != null ? 'Screening score ' + esc(a.score) + ' · ' : '') + cr.map(function (x) { return esc(x.q) + ': <b>' + esc(x.verdict) + '</b>'; }).join(' · ') + '</div>'; } catch (e) { return ''; } })() : '') +
         (a.reason ? '<div class="reasonbox"><b>Reason' + (a.reasonBy ? ' (' + esc(a.reasonBy) + ', at ' + esc(stageLabel(a.endedFrom)) + ')' : '') + ':</b> ' + esc(a.reason) + '</div>' : '') +
