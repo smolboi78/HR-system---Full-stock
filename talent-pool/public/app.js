@@ -569,6 +569,33 @@
   function openProfile(id) {
     api('GET', '/api/candidates/' + id).then(function (d) { profileView(d); }).catch(function (e) { toast(e.message); });
   }
+  // Previous / next arrows: step through the list the profile was opened from, in the same order.
+  function navStep(id, dir) {
+    var list = state.nav || [], i = list.indexOf(id);
+    if (i < 0) return null;
+    return list[i + dir] || null;
+  }
+  function addProfileNav(id) {
+    var list = state.nav || [], i = list.indexOf(id);
+    if (i < 0 || list.length < 2) return;
+    var head = modal.querySelector('.dhead');
+    if (!head) return;
+    var prev = navStep(id, -1), next = navStep(id, 1);
+    var box = document.createElement('div');
+    box.className = 'pnav';
+    box.innerHTML = '<button class="navbtn" id="pPrev" aria-label="Previous candidate" title="Previous candidate (left arrow key)"' + (prev ? '' : ' disabled') + '>&#8249;</button>' +
+      '<span class="navpos">' + (i + 1) + ' of ' + list.length + '</span>' +
+      '<button class="navbtn" id="pNext" aria-label="Next candidate" title="Next candidate (right arrow key)"' + (next ? '' : ' disabled') + '>&#8250;</button>';
+    head.insertBefore(box, document.getElementById('cx'));
+    if (prev) document.getElementById('pPrev').onclick = function () { openProfile(prev); };
+    if (next) document.getElementById('pNext').onclick = function () { openProfile(next); };
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '')) return;
+    var b = document.getElementById(e.key === 'ArrowLeft' ? 'pPrev' : 'pNext');
+    if (b && !b.disabled) { e.preventDefault(); b.click(); }
+  });
   function fact(l, v) { return '<div><div class="l">' + esc(l) + '</div><div>' + (v ? esc(v) : '<span class="muted">Not stated</span>') + '</div></div>'; }
   function scoreTxt(s, m) { if (s == null) return ''; return (+s) + (m ? ' / ' + (+m) + ' (' + Math.round(s / m * 100) + '%)' : ''); }
   function profileView(d) {
@@ -617,6 +644,7 @@
       '<section><h3>Notes and history</h3><div class="addnote"><textarea id="pNote" rows="2" placeholder="Add a note (everyone who can see this profile will see it)"></textarea><button class="btn small dark" id="pNoteGo">Add note</button></div><div class="timeline">' + (evHtml || '<div class="muted">Nothing yet.</div>') + '</div></section>';
     dialog(c.name, c.function || 'Candidate', body, isHr() ? '<button class="btn danger small" id="pDel">Delete profile</button><div class="actions"><button class="btn small" id="pEd">Edit details</button></div>' : '');
     var re = function () { openProfile(c.id); };
+    addProfileNav(c.id);
     modal.querySelectorAll('[data-pmove]').forEach(function (b) {
       b.onclick = function () { openMove([b.dataset.pmove], b.dataset.to, re); };
     });
@@ -802,7 +830,13 @@
   function on(id, fn) { var el = document.getElementById(id); if (el) el.onclick = fn; }
   function bindRows() {
     app.querySelectorAll('tr.row').forEach(function (tr) {
-      tr.addEventListener('click', function (e) { if (e.target.closest('[data-stop]')) return; openProfile(tr.dataset.id); });
+      tr.addEventListener('click', function (e) {
+        if (e.target.closest('[data-stop]')) return;
+        var ids = [];
+        app.querySelectorAll('tr.row').forEach(function (r) { if (ids.indexOf(r.dataset.id) < 0) ids.push(r.dataset.id); });
+        state.nav = ids;
+        openProfile(tr.dataset.id);
+      });
     });
     app.querySelectorAll('th[data-sort]').forEach(function (th) {
       th.addEventListener('click', function () {
