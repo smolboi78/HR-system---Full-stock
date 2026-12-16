@@ -144,3 +144,62 @@ body.nologin .main{margin-left:0}
 .stnow{font-size:13px}
 .ivpick{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--muted)}
 .ivpick input{height:36px;border:1px solid var(--field);border-radius:8px;padding:0 8px;color:var(--ink);font-weight:400}
+/* central recruitment system */
+.side{overflow-y:auto}
+.navgroup{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#7D8890;font-weight:700;padding:14px 12px 4px}
+.side .tab.end{color:#AEB7BE}
+.sidefoot{display:flex;flex-direction:column;gap:6px;padding-top:16px}
+.sidefoot b{color:#fff}
+.link{border:0;background:none;color:var(--link);font-weight:600;padding:0;cursor:pointer;text-align:left}
+.side .link{color:var(--brand)}
+.login label{font-size:12px;font-weight:600;color:var(--muted)}
+.login .lk{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.login .pad{padding:24px;display:flex;flex-direction:column;gap:12px}
+.small{font-size:12px}
+.ck{width:34px}
+table.pool td.ck input,table.pool th.ck input{accent-color:var(--ink);width:16px;height:16px}
+table.pool tr.hold td{background:#FFF8EF}
+table.pool td.reason{white-space:normal;min-width:220px;max-width:380px}
+.selinfo{font-weight:700;align-self:center}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--field);background:#fff;border-radius:999px;padding:7px 14px;font-weight:600;font-size:13px}
+.chip em{font-style:normal;color:var(--muted);margin-left:4px}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chip.on em{color:var(--brand)}
+.search1{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted);max-width:420px}
+.search1 input{height:40px;border:1px solid var(--field);border-radius:10px;padding:0 10px;color:var(--ink);font-weight:400;font-size:14px}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--muted)}
+.fld input,.fld select,.fld textarea{border:1px solid var(--field);border-radius:10px;padding:9px 10px;font-size:14px;color:var(--ink);font-weight:400}
+.movelist{background:var(--bg);border-radius:12px;padding:12px 14px;line-height:1.7;max-height:220px;overflow:auto}
+.dialog section{display:flex;flex-direction:column;gap:10px}
+.dialog h3{font-family:'Space Grotesk',sans-serif;font-size:17px;border-bottom:2px solid var(--brand);padding-bottom:6px}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+.appcard{border:1px solid var(--line);border-left:4px solid var(--brand);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.appcard.ended{border-left-color:#C9D1D7;background:#FAFBFC}
+.reasonbox{margin-top:8px;background:#FDF2E7;border-radius:8px;padding:8px 10px;font-size:13px;color:#5A3200}
+.hist td.cmt{white-space:pre-wrap;max-width:300px}
+.filerow{font-size:13px}
+.upl{align-self:flex-start;cursor:pointer}
+.addnote{display:flex;gap:8px;align-items:flex-end}
+.addnote textarea{flex:1;border:1px solid var(--field);border-radius:10px;padding:9px 10px;font-size:14px}
+.timeline{display:flex;flex-direction:column;gap:8px}
+.ev{border-left:3px solid var(--line);padding:2px 0 2px 12px;font-size:13px}
+.ev-move{border-left-color:var(--brand)}
+.ev-note{border-left-color:var(--ink)}
+.ev-interview{border-left-color:#7A5AD6}
+.evt{white-space:pre-wrap;color:var(--soft);margin-top:3px}
+.pill.hold{background:#FDEBD8;color:var(--warn-fg)}
+.pill.st-omar,.pill.st-hesham{background:#E9F7FD;color:var(--deep)}
+.pill.st-scheduled{background:#FFF4CF;color:#6B5200}
+.pill.st-interviewed{background:#EDE7FB;color:#4B2C9A}
+.pill.st-offer{background:#DFF3EC;color:#145C43}
+.pill.st-hired{background:#E3F6E8;color:#1E6B34}
+.pill.st-rejected,.pill.st-rejected_after,.pill.st-not_interested{background:#F1F3F5;color:#5B6670}
+.pill.rs-open{background:#E3F6E8;color:#1E6B34}
+.pill.rs-on_hold{background:#FDEBD8;color:var(--warn-fg)}
+.pill.rs-closed{background:#F1F3F5;color:#5B6670}
+.warnbox{background:#FDF2E7;border:1px solid var(--warn-line);border-radius:12px;padding:12px 16px;color:#5A3200}
+.linkbox{width:100%;height:42px;border:1px solid var(--field);border-radius:10px;padding:0 10px;font-size:13px}
+.tog{display:flex;gap:6px;align-items:center}
+td.acts{display:flex;gap:6px;flex-wrap:wrap;max-width:none!important;overflow:visible!important}
+.side .tab.on.end{color:var(--ink)}
