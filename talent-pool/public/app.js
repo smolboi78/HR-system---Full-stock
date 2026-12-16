@@ -797,8 +797,8 @@
       var q = state.q.trim().toLowerCase();
       var go = function () {
         var list = rows.filter(function (x) { return !q || [x.name, x.roleTitle, x.reason, x.lastCompany].concat(x.heshamNotes.map(function (n) { return n.text; })).join(' ').toLowerCase().indexOf(q) >= 0; });
-        app.innerHTML = hero('Candidates Hesham rejected before an interview, with his reasons and notes.', '<button class="btn ghost" id="xls">Export to Excel</button>') +
-          intro('Rejected by Hesham', 'Everyone Hesham rejected from Omar\'s shortlist, his own shortlist or Phone screening done, newest first. Use it to see why, so the next picks fit better. Click a row to open the profile.') +
+        app.innerHTML = hero('Candidates Hesham rejected from Omar\'s shortlist, with his reasons and notes.', '<button class="btn ghost" id="xls">Export to Excel</button>') +
+          intro('Rejected by Hesham', 'Everyone Hesham rejected from Omar\'s shortlist, newest first, with his reason and notes. Click a row to open the profile.') +
           '<section class="card"><label class="search1">Search<input id="q" type="search" value="' + esc(state.q) + '" placeholder="Name, role, reason, note..."></label><div class="tablebox"><table class="pool"><thead><tr><th>Name</th><th>Role</th><th>Rejected on</th><th>From</th><th>Hesham\'s reason</th><th>Hesham\'s notes</th></tr></thead><tbody>' +
           (list.length ? list.map(function (x) {
             return '<tr class="row" data-id="' + esc(x.candidateId) + '"><td><div class="nm">' + esc(x.name) + '</div><div class="sub">' + esc([x.lastPosition, x.lastCompany].filter(Boolean).join(' at ')) + '</div></td>' +

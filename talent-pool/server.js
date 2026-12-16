@@ -699,7 +699,7 @@ app.get('/api/hesham-rejections', (req, res) => {
   const out = [];
   rows.forEach((a) => {
     const ev = lastMove.get(a.candidateId, a.roleId);
-    if (!ev || ev.byLevel !== 'level2') return;
+    if (!ev || ev.byLevel !== 'level2' || ev.fromStage !== 'omar') return; // only people Hesham rejected from Omar's shortlist
     out.push({ ...a, rejectedAt: ev.at, rejectedBy: ev.byName, rejectedFrom: ev.fromStage,
       heshamNotes: notes.all(a.candidateId).filter((n) => !n.roleId || n.roleId === a.roleId) });
   });
