@@ -55,7 +55,8 @@ const MOVES = {
     omar: ['hesham', 'rejected'],
     hesham: ['omar', 'scheduled', 'rejected', 'not_interested'],
     // after Nesma's phone screen, Hesham reads the feedback and either books the interview or rejects with a reason
-    phoned: ['scheduled', 'rejected'],
+    // Hesham approves (stays in Phone screening done, marked approved) or rejects; Nesma books the date to move them on
+    phoned: ['rejected'],
     scheduled: ['hesham', 'interviewed', 'rejected_after', 'not_interested'],
     interviewed: ['offer', 'rejected_after', 'not_interested'],
     offer: ['hired', 'not_interested', 'rejected_after']
@@ -149,7 +150,7 @@ const have = db.prepare('PRAGMA table_info(candidates)').all().map((c) => c.name
 // Hesham's choice when he takes someone from Omar's shortlist: 'interview' (interview right away) or 'phone' (phone interview first),
 // with what he wants to find out on the phone.
 const haveApp = db.prepare('PRAGMA table_info(applications)').all().map((c) => c.name);
-['nextStep', 'phoneNotes', 'phoneFeedback'].forEach((c) => { if (!haveApp.includes(c)) db.exec(`ALTER TABLE applications ADD COLUMN ${c} TEXT`); });
+['nextStep', 'phoneNotes', 'phoneFeedback', 'approvedAt', 'approvedBy'].forEach((c) => { if (!haveApp.includes(c)) db.exec(`ALTER TABLE applications ADD COLUMN ${c} TEXT`); });
 const NEXT_LABEL = { interview: 'Interview right away', phone: 'Phone interview first' };
 
 // Every field a person row can hold.
@@ -590,6 +591,30 @@ app.post('/api/applications', hrOnly, (req, res) => {
 });
 
 // Move one or many applications. Rejections need a reason.
+// Hesham approves people in Phone screening done for an interview. They stay in that stage, marked approved,
+// until Nesma adds the interview date (that moves them to Interview scheduled).
+app.post('/api/applications/approve', (req, res) => {
+  if (!['hr', 'level2'].includes(req.user.level)) return res.status(403).json({ error: 'Only Hesham or HR can approve.' });
+  const ids = Array.isArray((req.body || {}).ids) ? req.body.ids : [];
+  const note = str((req.body || {}).note);
+  const done = [];
+  ids.forEach((id) => {
+    const a = getApp(id);
+    if (!a || a.stage !== 'phoned') return;
+    const t = now();
+    db.prepare('UPDATE applications SET approvedAt = ?, approvedBy = ?, updatedAt = ? WHERE id = ?').run(t, req.user.name, t, a.id);
+    logEvent({ candidateId: a.candidateId, roleId: a.roleId, type: 'note', byName: req.user.name, byLevel: req.user.level, text: 'Approved for interview' + (note ? `: ${note}` : '') + '. Waiting for Nesma to book the date.' });
+    const p = getPerson(a.candidateId);
+    done.push(`- ${p.name}, for ${getRole(a.roleId).title}`);
+  });
+  if (!done.length) return res.status(400).json({ error: 'Only people in Phone screening done can be approved.' });
+  db.prepare("SELECT * FROM users WHERE level = 'hr' AND active = 1 AND notify = 1").all().forEach((u) => {
+    if (u.id === req.user.id) return;
+    sendMail(u.email, u.name, `${done.length} approved for interview`, `Hi ${u.name.split(' ')[0]},\n\n${req.user.name} approved ${done.length} candidate${done.length > 1 ? 's' : ''} for an interview after the phone screening:\n\n${done.join('\n')}\n\nBook the interview date in the Talent Pool to move them to Interview scheduled: ${APP_URL}\n\nFullstock Talent Pool`);
+  });
+  res.json({ approved: done.length });
+});
+
 app.post('/api/applications/move', (req, res) => {
   const b = req.body || {};
   const ids = Array.isArray(b.ids) ? b.ids : [];
@@ -607,6 +632,7 @@ app.post('/api/applications/move', (req, res) => {
   }
   const phoneFeedback = str(b.phoneFeedback);
   if (to === 'phoned' && !phoneFeedback) return res.status(400).json({ error: 'Write what came out of the phone screening.' });
+  if (to === 'scheduled' && !interviewAt && ids.some((id) => (getApp(id) || {}).stage === 'phoned')) return res.status(400).json({ error: 'Add the interview date and time first.' });
   const errors = [], moved = [];
   db.exec('BEGIN');
   try {

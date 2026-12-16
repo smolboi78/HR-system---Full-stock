@@ -13,7 +13,7 @@
     level2: {
       omar: ['hesham', 'rejected'],
       hesham: ['omar', 'scheduled', 'rejected', 'not_interested'],
-      phoned: ['scheduled', 'rejected'],
+      phoned: ['approve', 'rejected'],
       scheduled: ['hesham', 'interviewed', 'rejected_after', 'not_interested'],
       interviewed: ['offer', 'rejected_after', 'not_interested'],
       offer: ['hired', 'not_interested', 'rejected_after']
@@ -24,7 +24,7 @@
     nesma: ['omar', 'rejected'],
     omar: ['hesham', 'nesma', 'rejected'],
     hesham: ['phoned', 'scheduled', 'omar', 'rejected', 'not_interested'],
-    phoned: ['scheduled', 'rejected', 'hesham'],
+    phoned: ['scheduled', 'approve', 'rejected', 'hesham'],
     scheduled: ['interviewed', 'rejected_after', 'not_interested', 'hesham'],
     interviewed: ['offer', 'rejected_after', 'not_interested'],
     offer: ['hired', 'not_interested', 'rejected_after'],
@@ -38,7 +38,7 @@
     nesma: "Candidates Nesma picked from the pool for a role. Omar reviews them here: move the ones he wants to Omar's shortlist, reject the rest with a reason.",
     omar: "Omar's picks. Hesham reviews them here: move the ones he wants to Hesham's shortlist, reject the rest with a reason.",
     hesham: "Hesham's picks. \"Interview right away\" people go straight to Interview scheduled. \"Phone interview first\" people get a phone screen, then Nesma moves them to Phone screening done with the feedback.",
-    phoned: 'Phone screen done, with the feedback. Hesham reads it and either books the interview or rejects with a reason.',
+    phoned: 'Phone screen done, with the feedback. Hesham reads it and either approves for an interview or rejects with a reason. Approved people stay here until Nesma books the interview date, which moves them to Interview scheduled.',
     scheduled: 'Interviews booked. After the interview, move them to Interviewed & shortlisted or Rejected after interview.',
     interviewed: 'Interviewed and still in the running.',
     offer: 'An offer is out or being prepared.',
@@ -444,11 +444,15 @@
     });
   }
   function nextPill(a) {
+    var ap = a.stage === 'phoned' && a.approvedAt ? ' <span class="pill nx-int" title="' + esc('Approved by ' + (a.approvedBy || '') + ' on ' + fmtDate(a.approvedAt)) + '">Approved for interview</span>' : '';
+    return ap + nextPill0(a);
+  }
+  function nextPill0(a) {
     if (!a.nextStep || ['hesham', 'phoned', 'scheduled'].indexOf(a.stage) < 0) return '';
     return a.nextStep === 'phone' ? ' <span class="pill nx-phone" title="' + esc(a.phoneNotes || '') + '">Phone interview first</span>' : ' <span class="pill nx-int">Interview right away</span>';
   }
   function moveBtnLabel(to) {
-    return { rejected: 'Reject', rejected_after: 'Reject after interview', not_interested: 'Not interested', scheduled: 'Schedule interview', phoned: 'Phone screening done' }[to] || ('Move to ' + stageLabel(to));
+    return { rejected: 'Reject', rejected_after: 'Reject after interview', not_interested: 'Not interested', scheduled: 'Schedule interview', phoned: 'Phone screening done', approve: 'Approve for interview' }[to] || ('Move to ' + stageLabel(to));
   }
   function renderStage(t) {
     var all = state.apps.filter(function (a) { return a.stage === t.key; });
@@ -519,6 +523,7 @@
     });
     app.querySelectorAll('[data-bulk]').forEach(function (b) {
       b.onclick = function () {
+        if (b.dataset.bulk === 'approve') { approve(Object.keys(state.sel).filter(function (id) { return rows.some(function (a) { return a.id === id; }); })); return; }
         var ids = Object.keys(state.sel).filter(function (id) { return rows.some(function (a) { return a.id === id; }); });
         openMove(ids, b.dataset.bulk);
       };
@@ -532,6 +537,18 @@
       '<div class="dbody">' + body + '</div>' + (foot ? '<div class="dfoot">' + foot + '</div>' : '') + '</div></div>';
     document.getElementById('cx').onclick = closeModal;
     document.getElementById('ov').onmousedown = function (e) { if (e.target.id === 'ov') closeModal(); };
+  }
+  function approve(appIds, after) {
+    if (!appIds.length) return;
+    dialog('Approve for interview', appIds.length + ' candidate' + (appIds.length > 1 ? 's' : ''),
+      '<p>They stay in Phone screening done, marked "Approved for interview", until Nesma books the interview date.</p><label class="fld">Note for Nesma (optional)<textarea id="apnote" rows="2" placeholder="e.g. preferred days, who should attend"></textarea></label><div class="err" id="aperr"></div>',
+      '<span></span><div class="actions"><button class="btn ghost small" id="apno">Cancel</button><button class="btn dark small" id="apgo">Approve for interview</button></div>');
+    on('apno', closeModal);
+    on('apgo', function () {
+      api('POST', '/api/applications/approve', { ids: appIds, note: document.getElementById('apnote').value.trim() })
+        .then(function (r) { closeModal(); state.sel = {}; toast(r.approved + ' approved for interview'); return load().then(function () { if (after) after(); }); })
+        .catch(function (e) { document.getElementById('aperr').textContent = e.message; });
+    });
   }
   function openMove(appIds, to, after) {
     if (!appIds.length) return;
@@ -577,6 +594,9 @@
         }
       }
       if (d && d.value) body.interviewAt = d.value;
+      if (to === 'scheduled' && !body.interviewAt && appIds.some(function (id) { var a = state.apps.filter(function (x) { return x.id === id; })[0]; return a && a.stage === 'phoned'; })) {
+        document.getElementById('mverr').textContent = 'Add the interview date and time first.'; return;
+      }
       var go = function () {
         return api('POST', '/api/applications/move', body).then(function (r) {
           closeModal(); state.sel = {};
@@ -664,7 +684,7 @@
   function profileView(d) {
     var c = d.candidate;
     var appsHtml = d.applications.length ? d.applications.map(function (a) {
-      var moves = allowedMoves(a.stage);
+      var moves = allowedMoves(a.stage).filter(function (m) { return !(m === 'approve' && a.approvedAt); });
       return '<div class="appcard' + (ENDED.indexOf(a.stage) >= 0 ? ' ended' : '') + '"><div class="apphead"><div><b>' + esc(a.roleTitle) + '</b> <span class="pill st-' + esc(a.stage) + '">' + esc(stageLabel(a.stage)) + '</span>' +
         (a.onHold ? ' <span class="pill hold">On hold' + (a.holdNote ? ': ' + esc(a.holdNote) : '') + '</span>' : '') + nextPill(a) +
         (a.nextStep === 'phone' && a.phoneNotes ? '<div class="phonebox"><b>Hesham wants to find out on the phone:</b> ' + esc(a.phoneNotes) + '</div>' : '') +
@@ -711,7 +731,7 @@
     var re = function () { openProfile(c.id); };
     addProfileNav(c.id);
     modal.querySelectorAll('[data-pmove]').forEach(function (b) {
-      b.onclick = function () { openMove([b.dataset.pmove], b.dataset.to, re); };
+      b.onclick = function () { if (b.dataset.to === 'approve') approve([b.dataset.pmove], re); else openMove([b.dataset.pmove], b.dataset.to, re); };
     });
     modal.querySelectorAll('[data-hold]').forEach(function (b) {
       b.onclick = function () {
