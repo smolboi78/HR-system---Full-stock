@@ -538,7 +538,7 @@
     var body = '<div class="movelist">' + names.join('<br>') + '</div>' +
       (askNext ? '<div class="fld">Next step (required)<div class="choice">' +
         '<label class="chopt"><input type="radio" name="mvnext" value="interview"><span><b>Interview right away</b><em>Book the interview directly.</em></span></label>' +
-        '<label class="chopt"><input type="radio" name="mvnext" value="phone"><span><b>Phone interview first</b><em>Nesma calls them first.</em></span></label></div></div>' +
+        '<label class="chopt"><input type="radio" name="mvnext" value="phone"><span><b>Phone interview first</b></span></label></div></div>' +
         '<label class="fld" id="mvphoneBox" hidden>What do you want to find out in the phone interview? (required)<textarea id="mvphone" rows="3" placeholder="e.g. current package, notice period, why he left his last job, experience with cold chain"></textarea></label>' : '') +
       (to === 'scheduled' ? '<label class="fld">Interview date and time<input type="datetime-local" id="mvdate"></label>' : '') +
       '<label class="fld">' + (needR ? 'Reason (required)' : 'Note (optional)') + '<textarea id="mvreason" rows="3" placeholder="' + (needR ? 'Why? This is saved on the profile and shown in the pool.' : '') + '"></textarea></label><div class="err" id="mverr"></div>';
