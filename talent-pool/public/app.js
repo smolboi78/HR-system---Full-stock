@@ -45,6 +45,7 @@
     rejected: 'Everyone rejected before an interview, at any stage, with who rejected them and why.'
   };
   var FILTERS = [
+    { key: 'rejby', label: 'Hide rejected', exclude: true },
     { key: 'school', label: 'University' },
     { key: 'function', label: 'Function' },
     { key: 'band', label: 'Experience band', order: BAND_ORDER },
@@ -116,6 +117,12 @@
   }
   function exp(c) { try { return JSON.parse(c.experience || '[]') || []; } catch (e) { return []; } }
   function vals(c, key) {
+    if (key === 'rejby') {
+      var r = [];
+      (c.apps || []).forEach(function (a) { if (REJ[a.stage]) { var t = rejectedBy(a); if (r.indexOf(t) < 0) r.push(t); } });
+      if (r.length) r.push('Rejected by anyone');
+      return r;
+    }
     if (!MULTI[key]) return [c[key] || 'Not stated'];
     var v = (c[key] || '').split(' | ').filter(Boolean);
     return v.length ? v : ['Not yet checked'];
@@ -169,6 +176,7 @@
   function load() {
     return api('GET', '/api/me').then(function (m) {
       state.me = m.user; state.stages = m.stages; state.mailReady = m.mailReady;
+      if (!state.hideLoaded) { state.hideLoaded = true; loadHide(); }
       state.label = {}; m.stages.forEach(function (s) { state.label[s.key] = s.label; });
       if (!state.tab || !tabs().some(function (t) { return t.key === state.tab; })) {
         state.tab = isHr() ? 'pool' : level() === 'level1' ? 'nesma' : 'omar';
@@ -273,7 +281,8 @@
         var sel = state.f[k];
         if (k === skipKey || !sel || !sel.length) continue;
         var cv = vals(c, k);
-        if (!sel.some(function (v) { return cv.indexOf(v) >= 0; })) return false;
+        var hit = sel.some(function (v) { return cv.indexOf(v) >= 0; });
+        if (k === 'rejby' ? hit : !hit) return false;
       }
       if (!isNaN(yf) && !(c.gradYear >= yf)) return false;
       if (!isNaN(yt) && !(c.gradYear <= yt)) return false;
@@ -290,10 +299,13 @@
     return m;
   }
   function isSel(k, v) { return (state.f[k] || []).indexOf(v) >= 0; }
+  function saveHide() { try { localStorage.setItem('tp-hide-rejected-' + (state.me && state.me.id), JSON.stringify(state.f.rejby || [])); } catch (e) { /* ignore */ } }
+  function loadHide() { try { var v = JSON.parse(localStorage.getItem('tp-hide-rejected-' + (state.me && state.me.id)) || '[]'); if (v.length) state.f.rejby = v; } catch (e) { /* ignore */ } }
   function toggleF(k, v) {
     var a = (state.f[k] || []).slice(), i = a.indexOf(v);
     if (i >= 0) a.splice(i, 1); else a.push(v);
     state.f[k] = a;
+    if (k === 'rejby') saveHide();
   }
   function barsHtml(rowsFn, key, title, order, limit) {
     var m = counts(rowsFn(key), key);
@@ -318,7 +330,8 @@
       (state.f[fd.key] || []).forEach(function (v) { if (keys.indexOf(v) < 0) keys.push(v); });
       keys.sort(fd.order ? function (a, b) { return fd.order.indexOf(a) - fd.order.indexOf(b); } : function (a, b) { return a.localeCompare(b); });
       var sel = state.f[fd.key] || [];
-      var lab = !sel.length ? 'All' : sel.length === 1 ? sel[0] : sel.length + ' selected';
+      var lab = fd.exclude ? (!sel.length ? 'Show everyone' : 'Hiding: ' + (sel.length === 1 ? sel[0].replace('Rejected by ', '') : sel.length + ' choices'))
+        : !sel.length ? 'All' : sel.length === 1 ? sel[0] : sel.length + ' selected';
       var open = state.open === fd.key;
       html += '<div class="ms' + (open ? ' open' : '') + '"><span class="mslab">' + esc(fd.label) + '</span>' +
         '<button type="button" class="msbtn' + (sel.length ? ' on' : '') + '" data-msbtn="' + fd.key + '"><span>' + esc(lab) + '</span><span class="caret">▾</span></button>' +
@@ -333,7 +346,8 @@
   }
   var REJ = { rejected: 1, rejected_after: 1 };
   function rejectedBy(a) {
-    var who = String(a.reasonBy || '').replace(/\s*\(.*\)\s*$/, '').trim();
+    var who = String(a.reasonBy || '').replace(/\s*\(.*\)\s*$/, '').trim().split(/\s+/)[0] || '';
+    if (/^old$/i.test(who)) who = '';
     return who ? 'Rejected by ' + who : 'Rejected';
   }
   // A person counts as rejected in the pool when every role they were in ended in a rejection.
@@ -874,7 +888,7 @@
       cb.addEventListener('change', function () { toggleF(cb.dataset.msopt, cb.value); keepScroll(render); });
     });
     app.querySelectorAll('[data-msclear]').forEach(function (b) {
-      b.addEventListener('click', function (e) { e.stopPropagation(); state.f[b.dataset.msclear] = []; render(); });
+      b.addEventListener('click', function (e) { e.stopPropagation(); state.f[b.dataset.msclear] = []; saveHide(); render(); });
     });
     app.querySelectorAll('.mspanel').forEach(function (p) { p.addEventListener('click', function (e) { e.stopPropagation(); }); });
     app.querySelectorAll('[data-mssearch]').forEach(function (inp) {
@@ -892,7 +906,7 @@
       apply();
       if (inp.dataset.focus !== 'no') { var v = inp.value; inp.focus(); inp.setSelectionRange(v.length, v.length); }
     });
-    on('reset', function () { state.f = {}; state.msq = {}; state.q = ''; state.yFrom = ''; state.yTo = ''; render(); });
+    on('reset', function () { state.f = {}; saveHide(); state.msq = {}; state.q = ''; state.yFrom = ''; state.yTo = ''; render(); });
     app.querySelectorAll('[data-bar]').forEach(function (b) {
       b.addEventListener('click', function () { toggleF(b.dataset.bar, b.dataset.val); render(); });
     });
