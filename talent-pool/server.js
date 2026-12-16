@@ -599,8 +599,14 @@ app.patch('/api/applications/:id', (req, res) => {
   if ('interviewAt' in b) { sets.push('interviewAt = ?'); vals.push(str(b.interviewAt)); }
   if ('rank' in b) { sets.push('rank = ?'); vals.push(int(b.rank)); }
   if ('score' in b) { sets.push('score = ?'); vals.push(int(b.score)); }
+  // HR corrections: reason text, the stage someone left from, and the furthest stage reached.
+  if ('reason' in b) { sets.push('reason = ?'); vals.push(str(b.reason)); }
+  if ('reasonBy' in b) { sets.push('reasonBy = ?'); vals.push(str(b.reasonBy)); }
+  if ('endedFrom' in b && (b.endedFrom === null || STAGE_KEYS.includes(b.endedFrom))) { sets.push('endedFrom = ?'); vals.push(b.endedFrom); }
+  if ('furthest' in b && FLOW.includes(b.furthest)) { sets.push('furthest = ?'); vals.push(b.furthest); }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update.' });
   db.prepare(`UPDATE applications SET ${sets.join(', ')}, updatedAt = ? WHERE id = ?`).run(...vals, now(), a.id);
+  if ('reason' in b) logEvent({ candidateId: a.candidateId, roleId: a.roleId, type: 'note', byName: req.user.name, byLevel: req.user.level, text: `Reason updated: ${str(b.reason) || '(cleared)'}` });
   if ('onHold' in b) logEvent({ candidateId: a.candidateId, roleId: a.roleId, type: 'note', byName: req.user.name, byLevel: req.user.level, text: b.onHold ? `Put on hold${b.holdNote ? ': ' + b.holdNote : ''}` : 'Taken off hold' });
   res.json(getApp(a.id));
 });
