@@ -237,3 +237,4 @@ table.pool td .nm{white-space:normal}
 table.pool td:has(> .nm){white-space:normal;min-width:240px;max-width:340px;overflow:visible}
 table.pool td .sub{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
 table.pool td .sub .pill{white-space:normal;line-height:1.35}
+table.pool td .sub .pill{border-radius:8px}
