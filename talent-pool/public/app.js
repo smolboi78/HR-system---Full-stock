@@ -155,6 +155,7 @@
       t.push({ key: 'targeted', label: 'Targeted companies search', group: 'Pool' });
     }
     state.stages.forEach(function (s) {
+      if (s.key === 'rejected') return; // rejected before an interview: they stay in the pool with a label, no tab
       if (fullView() || level() === 'level1' || FLOW.indexOf(s.key) >= 1 || ENDED.indexOf(s.key) >= 0) t.push({ key: s.key, label: s.label, group: 'Funnel', stage: true });
     });
     t.push({ key: 'ivlog', label: 'Interviews log', group: 'Records' });
@@ -351,13 +352,14 @@
     return who ? 'Rejected by ' + who : 'Rejected';
   }
   // A person counts as rejected in the pool when every role they were in ended in a rejection.
+  function byHesham(a) { return /^hesham/i.test(String(a.reasonBy || '').trim()); }
   function isRejected(p) {
     var apps = p.apps || [];
-    return apps.length > 0 && apps.every(function (a) { return ENDED.indexOf(a.stage) >= 0; }) && apps.some(function (a) { return REJ[a.stage]; });
+    return apps.length > 0 && apps.every(function (a) { return ENDED.indexOf(a.stage) >= 0; }) && apps.some(function (a) { return REJ[a.stage] && byHesham(a); });
   }
   function activeChips(p) {
     return (p.apps || []).map(function (a) {
-      if (REJ[a.stage]) return '<span class="pill rejby" title="' + esc((a.reason || '') + (a.reasonBy ? ' (' + a.reasonBy + ')' : '')) + '">' + esc(rejectedBy(a)) + ' · ' + esc(a.roleTitle) + '</span>';
+      if (REJ[a.stage]) return '<span class="pill ' + (byHesham(a) ? 'rejby' : 'rejlab') + '" title="' + esc((a.reason || '') + (a.reasonBy ? ' (' + a.reasonBy + ')' : '')) + '">' + esc(rejectedBy(a)) + ' · ' + esc(a.roleTitle) + '</span>';
       return '<span class="pill st-' + esc(a.stage) + '" title="' + esc(a.roleTitle) + '">' + esc(stageLabel(a.stage)) + ' · ' + esc(a.roleTitle) + '</span>';
     }).join(' ');
   }
@@ -385,7 +387,7 @@
       (isHr() ? '<button class="btn dark" id="add">Add candidate</button>' : '') + '<button class="btn ghost" id="xls">Export to Excel</button>') +
       intro(t.label, t.key === 'targeted'
         ? 'People found by searching target companies directly (Q-commerce: Amazon, noon, Talabat, Breadfast, Rabbit). They are part of the general pool too.'
-        : (isHr() ? 'Everyone we have headhunted or received, from any university. Tick candidates and add them to Nesma\'s shortlist for a role. Click a row to open the full profile.' : 'Everyone we have headhunted or received, from any university. Rows in red were rejected, with who rejected them. Click a row to open the full profile.')) +
+        : (isHr() ? 'Everyone we have headhunted or received, from any university. Tick candidates and add them to Nesma\'s shortlist for a role. Click a row to open the full profile.' : 'Everyone we have headhunted or received, from any university. Rows in red were rejected by Hesham. Other rejections show as a label. Click a row to open the full profile.')) +
       '<section class="kpis"><div class="kpi dark"><div class="l">Matching filters</div><div class="v">' + rows.length + '</div></div>' +
       '<div class="kpi"><div class="l">Total in this view</div><div class="v">' + total + '</div></div>' +
       '<div class="kpi"><div class="l">In the funnel now</div><div class="v">' + inFunnel + '</div><div class="h">Of the matching candidates</div></div>' +
@@ -396,7 +398,7 @@
     var srt = sortRows(rows, POOL_COLS);
     var shown = srt.slice(0, state.limit || 300);
     html += '<section class="card"><div class="cardhead"><h2>Candidates</h2><div class="actions">' +
-      (!isHr() ? '<span class="muted">View only. Rows in red were rejected.</span>' : nSel ? '<span class="selinfo">' + nSel + ' selected</span><button class="btn small dark" id="toShort">Add to Nesma\'s shortlist</button><button class="btn small ghost" id="clrSel">Clear selection</button>' : '<span class="muted">Tick candidates to add them to a role.</span>') +
+      (!isHr() ? '<span class="muted">View only. Rows in red were rejected by Hesham.</span>' : nSel ? '<span class="selinfo">' + nSel + ' selected</span><button class="btn small dark" id="toShort">Add to Nesma\'s shortlist</button><button class="btn small ghost" id="clrSel">Clear selection</button>' : '<span class="muted">Tick candidates to add them to a role.</span>') +
       '</div></div><div class="tablebox"><table class="pool"><thead><tr>' + (isHr() ? '<th class="ck"><input type="checkbox" id="ckAll" title="Select all shown"></th>' : '') +
       POOL_COLS.map(function (c) { return '<th data-sort="' + c.key + '">' + esc(c.label) + (state.sort === c.key ? '<span class="ar">' + (state.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') +
       '</tr></thead><tbody>' +
@@ -461,7 +463,7 @@
         return '<button class="chip' + (state.roleF.indexOf(rid) >= 0 ? ' on' : '') + '" data-role="' + esc(rid) + '">' + esc(roleTitle(rid)) + ' <em>' + roleIds[rid] + '</em></button>';
       }).join('') + '</div><label class="search1">Search<input id="q" type="search" placeholder="Name, company, reason..." value="' + esc(state.q) + '"></label></section>';
     html += '<section class="card"><div class="cardhead"><h2>' + rows.length + ' candidate' + (rows.length === 1 ? '' : 's') + '</h2><div class="actions">' +
-      (moves.length ? (!isHr() ? '<span class="muted">View only. Rows in red were rejected.</span>' : nSel ? '<span class="selinfo">' + nSel + ' selected</span>' + moves.map(function (to) {
+      (moves.length ? (nSel ? '<span class="selinfo">' + nSel + ' selected</span>' + moves.map(function (to) {
         return '<button class="btn small ' + (NEEDS_REASON[to] ? 'danger' : 'dark') + '" data-bulk="' + to + '">' + esc(moveBtnLabel(to)) + '</button>';
       }).join('') : '<span class="muted">Tick candidates to move or reject them.</span>') : '<span class="muted">View only at this stage.</span>') +
       '</div></div><div class="tablebox"><table class="pool"><thead><tr>' + (moves.length ? '<th class="ck"><input type="checkbox" id="ckAll"></th>' : '') +
@@ -779,7 +781,7 @@
       '<section class="card"><div class="tablebox"><table class="pool"><thead><tr><th>Role</th><th>Status</th>' + stagesShown.map(function (s) { return '<th>' + esc(stageLabel(s)) + '</th>'; }).join('') + '<th></th></tr></thead><tbody>' +
       (state.roles.length ? state.roles.map(function (r) {
         return '<tr><td class="nm">' + esc(r.title) + (r.department ? '<div class="sub">' + esc(r.department) + '</div>' : '') + '</td><td><span class="pill rs-' + esc(r.status) + '">' + esc(r.status.replace('_', ' ')) + '</span></td>' +
-          stagesShown.map(function (s) { var n = state.apps.filter(function (a) { return a.roleId === r.id && a.stage === s; }).length; return '<td>' + (n ? '<button class="link" data-goto="' + s + '" data-rid="' + esc(r.id) + '">' + n + '</button>' : '<span class="muted">0</span>') + '</td>'; }).join('') +
+          stagesShown.map(function (s) { var n = state.apps.filter(function (a) { return a.roleId === r.id && a.stage === s; }).length; return '<td>' + (n && s !== 'rejected' ? '<button class="link" data-goto="' + s + '" data-rid="' + esc(r.id) + '">' + n + '</button>' : '<span class="muted">0</span>') + '</td>'; }).join('') +
           '<td><button class="btn small ghost" data-redit="' + esc(r.id) + '">Edit</button></td></tr>';
       }).join('') : '<tr><td colspan="13" class="empty">No roles yet.</td></tr>') + '</tbody></table></div></section>';
     app.innerHTML = html;

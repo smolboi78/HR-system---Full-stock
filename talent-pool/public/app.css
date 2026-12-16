@@ -219,3 +219,4 @@ table.pool tr.rej td{background:#FDECEC}
 table.pool tr.rej:hover td{background:#F9DADA}
 table.pool tr.rej .nm{color:#A11D1D}
 .pill.rejby{background:#C62828;color:#fff;font-weight:600}
+.pill.rejlab{background:#fff;color:#A11D1D;border:1px solid #E3A1A1;font-weight:600}
