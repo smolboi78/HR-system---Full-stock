@@ -424,6 +424,36 @@ app.delete('/api/candidates/:id', hrOnly, (req, res) => {
   res.json({ ok: true });
 });
 
+// Merge a duplicate profile (fromId) into this one. Blank fields are filled, history, interviews and files move over,
+// and where both have the same role the more recent stage wins. The duplicate is then deleted.
+app.post('/api/candidates/:id/merge', hrOnly, (req, res) => {
+  const to = getPerson(req.params.id), from = getPerson(String((req.body || {}).fromId || ''));
+  if (!to || !from || to.id === from.id) return res.status(400).json({ error: 'Choose two different profiles.' });
+  const t = now();
+  db.exec('BEGIN');
+  try {
+    const keys = FIELDS.filter((k) => k !== 'name' && k !== 'linkedinUrl' && from[k] != null && from[k] !== '' && (to[k] == null || to[k] === ''));
+    if (keys.length) db.prepare(`UPDATE candidates SET ${keys.map((k) => `${k} = ?`).join(', ')}, updatedAt = ? WHERE id = ?`).run(...keys.map((k) => from[k]), t, to.id);
+    if (!to.linkedinUrl && from.linkedinUrl) { const u = from.linkedinUrl; db.prepare('UPDATE candidates SET linkedinUrl = NULL WHERE id = ?').run(from.id); db.prepare('UPDATE candidates SET linkedinUrl = ? WHERE id = ?').run(u, to.id); }
+    if (from.notes && to.notes && from.notes !== to.notes) db.prepare('UPDATE candidates SET notes = ? WHERE id = ?').run(to.notes + '\n\n' + from.notes, to.id);
+    db.prepare('SELECT * FROM applications WHERE candidateId = ?').all(from.id).forEach((a) => {
+      const mine = db.prepare('SELECT * FROM applications WHERE candidateId = ? AND roleId = ?').get(to.id, a.roleId);
+      if (!mine) { db.prepare('UPDATE applications SET candidateId = ? WHERE id = ?').run(to.id, a.id); return; }
+      const keepFrom = a.stageAt > mine.stageAt;
+      const drop = keepFrom ? mine : a, keep = keepFrom ? a : mine;
+      logEvent({ candidateId: to.id, roleId: a.roleId, type: 'note', byName: req.user.name, byLevel: 'hr',
+        text: `Merged a duplicate profile ("${from.name}"). It was at ${STAGE_LABEL[drop.stage]} (since ${String(drop.stageAt).slice(0, 10)}); kept the more recent ${STAGE_LABEL[keep.stage]} (since ${String(keep.stageAt).slice(0, 10)}).${drop.reason ? ' Old reason: ' + drop.reason : ''}` });
+      db.prepare('DELETE FROM applications WHERE id = ?').run(drop.id);
+      if (keepFrom) db.prepare('UPDATE applications SET candidateId = ? WHERE id = ?').run(to.id, a.id);
+    });
+    ['events', 'interviews', 'files'].forEach((tb) => db.prepare(`UPDATE ${tb} SET candidateId = ? WHERE candidateId = ?`).run(to.id, from.id));
+    db.prepare('DELETE FROM candidates WHERE id = ?').run(from.id);
+    logEvent({ candidateId: to.id, type: 'note', byName: req.user.name, byLevel: 'hr', text: `Merged duplicate profile "${from.name}" (${from.searchBatch || 'no source'}) into this one.` });
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); return res.status(400).json({ error: e.message }); }
+  res.json({ ok: true, candidate: getPerson(to.id) });
+});
+
 // Add or update many at once (LinkedIn batches, the scheduled search). Matches on LinkedIn URL. Pool only.
 app.post('/api/import', hrOnly, (req, res) => {
   const list = Array.isArray(req.body && req.body.candidates) ? req.body.candidates : null;
