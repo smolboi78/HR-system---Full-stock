@@ -161,6 +161,7 @@
       if (s.key === 'rejected') return; // rejected before an interview: they stay in the pool with a label, no tab
       if (fullView() || level() === 'level1' || FLOW.indexOf(s.key) >= 1 || ENDED.indexOf(s.key) >= 0) t.push({ key: s.key, label: s.label, group: 'Funnel', stage: true });
     });
+    t.push({ key: 'hrej', label: 'Rejected by Hesham', group: 'Records' });
     t.push({ key: 'ivlog', label: 'Interviews log', group: 'Records' });
     if (isHr()) {
       t.push({ key: 'roles', label: 'Roles', group: 'Settings' });
@@ -172,7 +173,7 @@
     if (key === 'pool') return state.people.length;
     if (key === 'targeted') return state.people.filter(function (c) { return c.pool === 'targeted'; }).length;
     if (key === 'roles') return state.roles.filter(function (r) { return r.status !== 'closed'; }).length;
-    if (key === 'ivlog' || key === 'users') return '';
+    if (key === 'ivlog' || key === 'users' || key === 'hrej') return '';
     return state.apps.filter(function (a) { return a.stage === key; }).length;
   }
 
@@ -266,6 +267,7 @@
     if (t.key === 'pool' || t.key === 'targeted') renderPool(t);
     else if (t.stage) renderStage(t);
     else if (t.key === 'ivlog') renderIvLog();
+    else if (t.key === 'hrej') renderHrej();
     else if (t.key === 'roles') renderRoles();
     else if (t.key === 'users') renderUsers();
   }
@@ -788,6 +790,33 @@
   }
 
   // ---------- interviews log ----------
+  function renderHrej() {
+    app.innerHTML = '<p class="muted">Loading...</p>';
+    api('GET', '/api/hesham-rejections').then(function (r) {
+      var rows = r.rejections;
+      var q = state.q.trim().toLowerCase();
+      var go = function () {
+        var list = rows.filter(function (x) { return !q || [x.name, x.roleTitle, x.reason, x.lastCompany].concat(x.heshamNotes.map(function (n) { return n.text; })).join(' ').toLowerCase().indexOf(q) >= 0; });
+        app.innerHTML = hero('Candidates Hesham rejected before an interview, with his reasons and notes.', '<button class="btn ghost" id="xls">Export to Excel</button>') +
+          intro('Rejected by Hesham', 'Everyone Hesham rejected from Omar\'s shortlist, his own shortlist or Phone screening done, newest first. Use it to see why, so the next picks fit better. Click a row to open the profile.') +
+          '<section class="card"><label class="search1">Search<input id="q" type="search" value="' + esc(state.q) + '" placeholder="Name, role, reason, note..."></label><div class="tablebox"><table class="pool"><thead><tr><th>Name</th><th>Role</th><th>Rejected on</th><th>From</th><th>Hesham\'s reason</th><th>Hesham\'s notes</th></tr></thead><tbody>' +
+          (list.length ? list.map(function (x) {
+            return '<tr class="row" data-id="' + esc(x.candidateId) + '"><td><div class="nm">' + esc(x.name) + '</div><div class="sub">' + esc([x.lastPosition, x.lastCompany].filter(Boolean).join(' at ')) + '</div></td>' +
+              '<td><b>' + esc(x.roleTitle) + '</b></td><td>' + esc(fmtDate(x.rejectedAt)) + '</td><td>' + esc(stageLabel(x.rejectedFrom)) + '</td>' +
+              '<td class="reason">' + esc(x.reason) + '</td>' +
+              '<td class="reason">' + (x.heshamNotes.length ? x.heshamNotes.map(function (n) { return '<div class="hnote"><span class="sub">' + esc(fmtDate(n.at)) + '</span> ' + esc(n.text) + '</div>'; }).join('') : '<span class="muted">No notes</span>') + '</td></tr>';
+          }).join('') : '<tr><td colspan="6" class="empty">' + (rows.length ? 'No matches.' : 'Hesham has not rejected anyone yet.') + '</td></tr>') +
+          '</tbody></table></div></section>';
+        bindRows();
+        var qi = document.getElementById('q');
+        qi.oninput = function () { state.q = qi.value; q = state.q.trim().toLowerCase(); var pos = qi.selectionStart; go(); var n = document.getElementById('q'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } };
+        on('xls', function () {
+          exportXlsx(list.map(function (x) { return { Name: x.name, 'Last position': x.lastPosition || '', 'Last company': x.lastCompany || '', Role: x.roleTitle, 'Rejected on': (x.rejectedAt || '').slice(0, 10), From: stageLabel(x.rejectedFrom), 'Hesham\'s reason': x.reason || '', 'Hesham\'s notes': x.heshamNotes.map(function (n) { return n.at.slice(0, 10) + ': ' + n.text; }).join(' | ') }; }), 'Rejected by Hesham');
+        });
+      };
+      go();
+    }).catch(function (e) { toast(e.message); });
+  }
   function renderIvLog() {
     var go = function () {
       var rows = state.interviews;

@@ -688,6 +688,25 @@ function ivClean(b) {
   IV_FIELDS.forEach((f) => { if (f in b) o[f] = /Score|Max/.test(f) ? num(b[f]) : str(b[f]); });
   return o;
 }
+// People Hesham (Hesham's login, level2) rejected before an interview, with his reason and every note he wrote on them.
+// Old sign-off board rejections are not included: those happened before Omar's step existed.
+app.get('/api/hesham-rejections', (req, res) => {
+  const rows = db.prepare(`SELECT a.*, r.title AS roleTitle, c.name, c.title AS lastPosition, c.company AS lastCompany, c.linkedinUrl
+    FROM applications a JOIN roles r ON r.id = a.roleId JOIN candidates c ON c.id = a.candidateId
+    WHERE a.stage = 'rejected'`).all();
+  const lastMove = db.prepare(`SELECT * FROM events WHERE candidateId = ? AND roleId = ? AND type = 'move' AND toStage = 'rejected' ORDER BY at DESC LIMIT 1`);
+  const notes = db.prepare(`SELECT at, byName, text, roleId FROM events WHERE candidateId = ? AND type = 'note' AND byLevel = 'level2' ORDER BY at DESC`);
+  const out = [];
+  rows.forEach((a) => {
+    const ev = lastMove.get(a.candidateId, a.roleId);
+    if (!ev || ev.byLevel !== 'level2') return;
+    out.push({ ...a, rejectedAt: ev.at, rejectedBy: ev.byName, rejectedFrom: ev.fromStage,
+      heshamNotes: notes.all(a.candidateId).filter((n) => !n.roleId || n.roleId === a.roleId) });
+  });
+  out.sort((x, y) => String(y.rejectedAt).localeCompare(String(x.rejectedAt)));
+  res.json({ rejections: out });
+});
+
 app.get('/api/interviews', (req, res) => {
   let rows = db.prepare(`SELECT i.*, r.title AS roleTitle, c.name, c.title AS lastPosition, c.company AS lastCompany
     FROM interviews i JOIN candidates c ON c.id = i.candidateId LEFT JOIN roles r ON r.id = i.roleId ORDER BY i.date DESC`).all();
