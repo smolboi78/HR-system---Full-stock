@@ -72,7 +72,7 @@
   var state = {
     me: null, stages: [], label: {}, mailReady: false,
     people: [], byId: {}, apps: [], roles: [],
-    tab: '', f: {}, open: '', q: '', yFrom: '', yTo: '', sort: 'name', dir: 1,
+    tab: '', f: {}, msq: {}, open: '', q: '', yFrom: '', yTo: '', sort: 'name', dir: 1,
     roleF: [], sel: {}, users: null, notifs: null, interviews: null
   };
   var app = document.getElementById('app');
@@ -322,7 +322,9 @@
       html += '<div class="ms' + (open ? ' open' : '') + '"><span class="mslab">' + esc(fd.label) + '</span>' +
         '<button type="button" class="msbtn' + (sel.length ? ' on' : '') + '" data-msbtn="' + fd.key + '"><span>' + esc(lab) + '</span><span class="caret">▾</span></button>' +
         (open ? '<div class="mspanel"><div class="mstop"><span>' + sel.length + ' selected</span>' + (sel.length ? '<button type="button" class="link" data-msclear="' + fd.key + '">Clear</button>' : '') + '</div>' +
-          keys.map(function (k) { return '<label class="opt"><input type="checkbox" data-msopt="' + fd.key + '" value="' + esc(k) + '"' + (sel.indexOf(k) >= 0 ? ' checked' : '') + '><span>' + esc(k) + '</span><em>' + (m[k] || 0) + '</em></label>'; }).join('') +
+          '<input type="search" class="mssearch" data-mssearch="' + fd.key + '" placeholder="Search ' + esc(fd.label.toLowerCase()) + '..." value="' + esc(state.msq[fd.key] || '') + '">' +
+          '<div class="msnone" hidden>No matches.</div>' +
+          keys.map(function (k) { return '<label class="opt" data-txt="' + esc(k.toLowerCase()) + '"><input type="checkbox" data-msopt="' + fd.key + '" value="' + esc(k) + '"' + (sel.indexOf(k) >= 0 ? ' checked' : '') + '><span>' + esc(k) + '</span><em>' + (m[k] || 0) + '</em></label>'; }).join('') +
           '</div>' : '') + '</div>';
     });
     if (withYears) html += '<label>Graduation year<span class="yr"><input id="yf" type="number" placeholder="From" value="' + esc(state.yFrom) + '" class="' + (state.yFrom ? 'on' : '') + '"><input id="yt" type="number" placeholder="To" value="' + esc(state.yTo) + '" class="' + (state.yTo ? 'on' : '') + '"></span></label>';
@@ -820,7 +822,7 @@
       if (el) el.addEventListener('change', function () { state[id === 'yf' ? 'yFrom' : 'yTo'] = el.value; render(); });
     });
     app.querySelectorAll('[data-msbtn]').forEach(function (b) {
-      b.addEventListener('click', function (e) { e.stopPropagation(); state.open = state.open === b.dataset.msbtn ? '' : b.dataset.msbtn; render(); });
+      b.addEventListener('click', function (e) { e.stopPropagation(); if (state.open) delete state.msq[state.open]; state.open = state.open === b.dataset.msbtn ? '' : b.dataset.msbtn; render(); });
     });
     app.querySelectorAll('[data-msopt]').forEach(function (cb) {
       cb.addEventListener('change', function () { toggleF(cb.dataset.msopt, cb.value); keepScroll(render); });
@@ -829,7 +831,22 @@
       b.addEventListener('click', function (e) { e.stopPropagation(); state.f[b.dataset.msclear] = []; render(); });
     });
     app.querySelectorAll('.mspanel').forEach(function (p) { p.addEventListener('click', function (e) { e.stopPropagation(); }); });
-    on('reset', function () { state.f = {}; state.q = ''; state.yFrom = ''; state.yTo = ''; render(); });
+    app.querySelectorAll('[data-mssearch]').forEach(function (inp) {
+      var apply = function () {
+        var q = inp.value.trim().toLowerCase(), shown = 0;
+        state.msq[inp.dataset.mssearch] = inp.value;
+        inp.parentNode.querySelectorAll('.opt').forEach(function (o) {
+          var hit = !q || o.dataset.txt.indexOf(q) >= 0;
+          o.style.display = hit ? '' : 'none'; if (hit) shown++;
+        });
+        inp.parentNode.querySelector('.msnone').hidden = shown > 0;
+      };
+      inp.addEventListener('input', apply);
+      inp.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Escape') { state.open = ''; render(); } });
+      apply();
+      if (inp.dataset.focus !== 'no') { var v = inp.value; inp.focus(); inp.setSelectionRange(v.length, v.length); }
+    });
+    on('reset', function () { state.f = {}; state.msq = {}; state.q = ''; state.yFrom = ''; state.yTo = ''; render(); });
     app.querySelectorAll('[data-bar]').forEach(function (b) {
       b.addEventListener('click', function () { toggleF(b.dataset.bar, b.dataset.val); render(); });
     });
