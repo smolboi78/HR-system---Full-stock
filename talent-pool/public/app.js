@@ -130,6 +130,12 @@
     var v = (c[key] || '').split(' | ').filter(Boolean);
     return v.length ? v : ['Not yet checked'];
   }
+  function setComms(r) {
+    state.lastComm = {}; (r.last || []).forEach(function (l) { state.lastComm[l.candidateId] = l; });
+    state.followUps = r.followUps || [];
+  }
+  function loadComms() { return api('GET', '/api/comms-summary').then(setComms); }
+  function dueCount() { var t = new Date().toISOString().slice(0, 10); return (state.followUps || []).filter(function (f) { return f.followUp.slice(0, 10) <= t; }).length; }
   function level() { return state.me ? state.me.level : ''; }
   function isHr() { return level() === 'hr'; }
   function fullView() { return isHr() || level() === 'level2' || level() === 'level1'; }
@@ -161,6 +167,7 @@
       if (s.key === 'rejected') return; // rejected before an interview: they stay in the pool with a label, no tab
       if (fullView() || level() === 'level1' || FLOW.indexOf(s.key) >= 1 || ENDED.indexOf(s.key) >= 0) t.push({ key: s.key, label: s.label, group: 'Funnel', stage: true });
     });
+    if (isHr() || level() === 'level1') t.push({ key: 'fu', label: 'Follow-ups due', group: 'Records' });
     t.push({ key: 'hrej', label: 'Rejected by Hesham', group: 'Records' });
     t.push({ key: 'ivlog', label: 'Interviews log', group: 'Records' });
     if (isHr()) {
@@ -173,6 +180,7 @@
     if (key === 'pool') return state.people.length;
     if (key === 'targeted') return state.people.filter(function (c) { return c.pool === 'targeted'; }).length;
     if (key === 'roles') return state.roles.filter(function (r) { return r.status !== 'closed'; }).length;
+    if (key === 'fu') return dueCount() || '';
     if (key === 'ivlog' || key === 'users' || key === 'hrej') return '';
     return state.apps.filter(function (a) { return a.stage === key; }).length;
   }
@@ -186,11 +194,12 @@
       if (!state.tab || !tabs().some(function (t) { return t.key === state.tab; })) {
         state.tab = isHr() ? 'pool' : level() === 'level1' ? 'nesma' : 'omar';
       }
-      return Promise.all([api('GET', '/api/candidates'), api('GET', '/api/roles')]);
+      return Promise.all([api('GET', '/api/candidates'), api('GET', '/api/roles'), api('GET', '/api/comms-summary')]);
     }).then(function (r) {
       state.people = r[0].candidates || [];
       state.apps = r[0].applications || [];
       state.roles = r[1].roles || [];
+      setComms(r[2]);
       state.byId = {};
       state.people.forEach(function (p) { p.apps = []; state.byId[p.id] = p; });
       state.apps.forEach(function (a) { var p = state.byId[a.candidateId]; if (p) p.apps.push(a); });
@@ -268,6 +277,7 @@
     else if (t.stage) renderStage(t);
     else if (t.key === 'ivlog') renderIvLog();
     else if (t.key === 'hrej') renderHrej();
+    else if (t.key === 'fu') renderFu();
     else if (t.key === 'roles') renderRoles();
     else if (t.key === 'users') renderUsers();
   }
@@ -466,6 +476,7 @@
     if (t.key === 'scheduled') cols.push({ key: 'interviewAt', label: 'Interview' });
     if (t.key === 'phoned') cols.push({ key: 'phoneFeedback', label: 'Phone screening feedback' });
     if (ended) cols.push({ key: 'reason', label: 'Reason' }, { key: 'reasonBy', label: 'By' }, { key: 'endedFrom', label: 'At stage' });
+    cols.push({ key: 'lastContact', label: 'Last contact' });
     cols.push({ key: 'stageAt', label: 'In this stage since' });
     var get = function (a, k) { var p = state.byId[a.candidateId] || {}; return k in a && ['name', 'title', 'company', 'school', 'band'].indexOf(k) < 0 ? a[k] : p[k]; };
     var srt = sortRows(rows, cols, get);
@@ -491,6 +502,7 @@
           (t.key === 'scheduled' ? '<td>' + esc(fmtDate(a.interviewAt)) + '</td>' : '') +
           (t.key === 'phoned' ? '<td class="reason" title="' + esc(a.phoneFeedback) + '">' + esc(a.phoneFeedback) + '</td>' : '') +
           (ended ? '<td class="reason" title="' + esc(a.reason) + '">' + esc(a.reason) + '</td><td>' + esc(a.reasonBy) + '</td><td>' + esc(stageLabel(a.endedFrom)) + '</td>' : '') +
+          '<td>' + lastContactCell(p.id) + '</td>' +
           '<td>' + esc(fmtDate(a.stageAt)) + (a.stageBy ? '<div class="sub">by ' + esc(a.stageBy) + '</div>' : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="' + (cols.length + 1) + '" class="empty">' + (all.length ? 'No candidates match.' : 'Nobody here yet.') + '</td></tr>') +
       '</tbody></table></div></section>';
@@ -706,27 +718,62 @@
       return '<div class="filerow"><a href="/api/files/' + esc(f.id) + '" target="_blank" rel="noopener">' + esc(f.fileName) + '</a> <span class="pill">' + esc(f.kind === 'cv' ? 'CV' : f.kind === 'report' ? 'Interview report' : 'File') + '</span> <span class="sub">' + esc(fmtDate(f.uploadedAt)) + '</span>' +
         (isHr() ? ' <button class="link" data-fdel="' + esc(f.id) + '">Delete</button>' : '') + '</div>';
     }).join('') : '<div class="muted">No files.</div>';
-    var evHtml = d.events.filter(function (e) { return e.type !== 'import'; }).map(function (e) {
-      var what = e.type === 'move'
-        ? (e.fromStage ? esc(stageLabel(e.fromStage)) + ' → ' : 'Added to ') + '<b>' + esc(stageLabel(e.toStage)) + '</b>' + (e.roleTitle ? ' for ' + esc(e.roleTitle) : '')
-        : e.type === 'note' ? 'Note' + (e.roleTitle ? ' (' + esc(e.roleTitle) + ')' : '') : esc(e.type === 'created' ? 'Profile' : e.type === 'interview' ? 'Interview' : e.type === 'legacy' ? 'Earlier system' + (e.roleTitle ? ' (' + e.roleTitle + ')' : '') : e.type);
-      return '<div class="ev ev-' + esc(e.type) + '"><div class="evh">' + what + '<span class="sub"> · ' + esc(e.byName || '') + ' · ' + esc(fmtDate(e.at)) + '</span></div>' + (e.text ? '<div class="evt">' + esc(e.text) + '</div>' : '') + '</div>';
+    var evs = d.events.filter(function (e) { return e.type !== 'import'; });
+    var noteHtml = evs.filter(function (e) { return e.type === 'note'; }).map(function (e) {
+      return '<div class="lrow"><div class="ldate">' + esc(fmtDate(e.at)) + '</div><div class="lwho">' + esc(e.byName || '') + '</div><div class="ltext">' + (e.roleTitle ? '<span class="pill">' + esc(e.roleTitle) + '</span> ' : '') + esc(e.text || '') + '</div></div>';
     }).join('');
-    var body =
-      '<div class="facts">' + fact('Current title', c.title) + fact('Company', c.company) + fact('Industry', c.industry) + fact('Function', c.function) + fact('Location', c.location) +
-      fact('University', c.school) + fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) + fact('Experience band', c.band) +
-      fact('Phone', c.phone) + fact('Email', c.email) + fact('Current package', c.package) + fact('Expected package', c.expectedPackage) + fact('Notice period', c.noticePeriod) +
-      fact('Source', [c.source, c.referredBy ? 'referred by ' + c.referredBy : ''].filter(Boolean).join(', ')) + fact('Found in', c.searchBatch) + fact('Added on', c.addedOn) + '</div>' +
+    var actHtml = evs.filter(function (e) { return e.type !== 'note'; }).map(function (e) {
+      var what = e.type === 'move'
+        ? (e.fromStage ? esc(stageLabel(e.fromStage)) + ' → ' : 'Added to ') + '<b>' + esc(stageLabel(e.toStage)) + '</b>' + (e.roleTitle ? ' (' + esc(e.roleTitle) + ')' : '')
+        : esc(e.type === 'created' ? 'Added to the pool' : e.type === 'interview' ? 'Interview recorded' : e.type === 'legacy' ? 'Old sign-off board' + (e.roleTitle ? ' (' + e.roleTitle + ')' : '') : e.type);
+      return '<div class="lrow"><div class="ldate">' + esc(fmtDate(e.at)) + '</div><div class="lwho">' + esc(e.byName || '') + '</div><div class="ltext">' + what + (e.text && e.type !== 'created' ? '<div class="sub">' + esc(e.text) + '</div>' : '') + '</div></div>';
+    }).join('');
+    var comms = d.comms || [];
+    var today = new Date().toISOString().slice(0, 10);
+    var openFu = comms.filter(function (m) { return m.followUp && !m.followUpDone; }).sort(function (x, y) { return x.followUp.localeCompare(y.followUp); })[0];
+    var lastC = comms[0];
+    var canLogIt = isHr() || level() === 'level1';
+    var commHtml = comms.length ? '<div class="clog">' + comms.map(function (m) {
+      var mine = isHr() || (level() === 'level1' && m.byName === state.me.name);
+      return '<div class="crow"><div class="cdate">' + esc(fmtDate(m.at)) + '</div>' +
+        '<div class="cmeta"><span class="chan ch-' + esc(m.channel.split(' ')[0].toLowerCase()) + '">' + esc(m.channel) + '</span><span class="cby">' + esc(m.byName || '') + '</span>' + (m.roleTitle ? '<span class="sub">' + esc(m.roleTitle) + '</span>' : '') + '</div>' +
+        '<div class="ctext">' + esc(m.outcome) + (m.followUp ? '<div class="cfu' + (!m.followUpDone && m.followUp.slice(0, 10) <= today ? ' due' : '') + (m.followUpDone ? ' done' : '') + '">Follow up: ' + esc(fmtDate(m.followUp)) + (m.followUpDone ? ' (done)' : '') +
+          (mine && !m.followUpDone ? ' <button class="link" data-fudone="' + esc(m.id) + '">Mark done</button>' : '') + '</div>' : '') +
+          (m.source ? '<div class="csrc">From: ' + esc(m.source) + '</div>' : '') + '</div>' +
+        (mine ? '<div class="cact"><button class="link" data-cedit="' + esc(m.id) + '">Edit</button><button class="link" data-cdel="' + esc(m.id) + '">Delete</button></div>' : '<div></div>') + '</div>';
+    }).join('') + '</div>' : '<div class="muted">No contact logged yet.</div>';
+    var commForm = canLogIt ? '<div class="cform" id="cform"><div class="cgrid">' +
+      '<label>Date<input type="date" id="cAt" value="' + today + '"></label>' +
+      '<label>How<select id="cCh"><option>Phone call</option><option>WhatsApp message</option><option>Email</option><option>LinkedIn message</option></select></label>' +
+      '<label>Role (optional)<select id="cRole"><option value="">Not for a specific role</option>' + d.applications.map(function (a) { return '<option value="' + esc(a.roleId) + '">' + esc(a.roleTitle) + '</option>'; }).join('') + '</select></label>' +
+      '<label>Follow up on (optional)<input type="date" id="cFu"></label></div>' +
+      '<label class="wide">What happened<textarea id="cOut" rows="2" placeholder="e.g. No answer, will call again tomorrow / Interested, sent the JD / Current package 30k, notice 1 month"></textarea></label>' +
+      '<input type="hidden" id="cEditId"><div class="err" id="cErr"></div><div class="actions"><button class="btn small ghost" id="cCancel" hidden>Cancel edit</button><button class="btn small dark" id="cSave">Add to log</button></div></div>' : '';
+    var summary = '<div class="glance">' +
+      '<div><div class="l">Phone</div><div>' + (c.phone ? '<a href="tel:' + esc(c.phone.split(/[\/,]/)[0].trim()) + '">' + esc(c.phone) + '</a>' : '<span class="muted">Not stated</span>') + '</div></div>' +
+      '<div><div class="l">Email</div><div>' + (c.email ? '<a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>' : '<span class="muted">Not stated</span>') + '</div></div>' +
+      '<div><div class="l">Now</div><div>' + esc([c.title, c.company].filter(Boolean).join(' at ') || 'Not stated') + '</div></div>' +
+      '<div><div class="l">Last contact</div><div>' + (lastC ? '<b>' + esc(fmtDate(lastC.at)) + '</b> · ' + esc(lastC.channel) + ' · ' + esc(lastC.byName || '') + '<div class="sub">' + esc(lastC.outcome) + '</div>' : '<span class="muted">No contact logged</span>') + '</div></div>' +
+      '<div><div class="l">Next follow-up</div><div>' + (openFu ? '<span class="' + (openFu.followUp.slice(0, 10) <= today ? 'duetxt' : '') + '">' + esc(fmtDate(openFu.followUp)) + '</span>' : '<span class="muted">None</span>') + '</div></div>' +
+      '<div><div class="l">Roles</div><div>' + (d.applications.length ? d.applications.map(function (a) { return '<span class="pill st-' + esc(a.stage) + '">' + esc(a.roleTitle) + ': ' + esc(stageLabel(a.stage)) + '</span>'; }).join(' ') : '<span class="muted">In the pool, no role</span>') + '</div></div>' +
+      '</div>';
+    var body = summary +
       '<div class="links">' + (safeUrl(c.linkedinUrl) ? '<a class="btn small" href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener">Open LinkedIn profile</a>' : '') +
       (isHr() ? '<button class="btn small ghost" id="pAddRole">Add to a role</button>' : '') + '</div>' +
+      '<section><h3>Communication log</h3>' + commForm + commHtml + '</section>' +
       '<section><h3>Roles and stages</h3>' + appsHtml + '</section>' +
       '<section><h3>Interviews</h3>' + ivHtml + (isHr() ? '<button class="btn small ghost" id="pAddIv">Add interview</button>' : '') + '</section>' +
       '<section><h3>Files</h3>' + filesHtml + (isHr() ? '<label class="btn small ghost upl">Upload CV or file<input type="file" id="pUp" hidden></label>' : '') + '</section>' +
-      (c.notes ? '<section><h3>Screening notes</h3><div class="notes">' + esc(c.notes) + '</div></section>' : '') +
-      (exp(c).length ? '<section><h3>Work history and industries</h3><table class="hist"><tbody>' + exp(c).map(function (x) {
+      '<section><h3>Internal notes</h3><div class="addnote"><textarea id="pNote" rows="2" placeholder="A note for the team (not contact with the candidate)"></textarea><button class="btn small dark" id="pNoteGo">Add note</button></div><div class="llist">' + (noteHtml || '<div class="muted">No notes.</div>') + '</div></section>' +
+      '<details class="sect"><summary>Profile details</summary><div class="facts">' + fact('Industry', c.industry) + fact('Function', c.function) + fact('Location', c.location) +
+      fact('University', c.school) + fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) + fact('Experience band', c.band) +
+      fact('Current package', c.package) + fact('Expected package', c.expectedPackage) + fact('Notice period', c.noticePeriod) +
+      fact('Source', [c.source, c.referredBy ? 'referred by ' + c.referredBy : ''].filter(Boolean).join(', ')) + fact('Found in', c.searchBatch) + fact('Added on', c.addedOn) + '</div>' +
+      (c.notes ? '<h4>Screening notes</h4><div class="notes">' + esc(c.notes) + '</div>' : '') +
+      (exp(c).length ? '<h4>Work history and industries</h4><table class="hist"><tbody>' + exp(c).map(function (x) {
         return '<tr><td><b>' + esc(x.company) + '</b>' + (x.title ? '<div class="sub">' + esc(x.title) + '</div>' : '') + '</td><td>' + esc(x.industry || '') + '</td><td class="sub">' + esc([x.from, x.to].filter(Boolean).join(' to ')) + '</td></tr>';
-      }).join('') + '</tbody></table></section>' : '') +
-      '<section><h3>Notes and history</h3><div class="addnote"><textarea id="pNote" rows="2" placeholder="Add a note (everyone who can see this profile will see it)"></textarea><button class="btn small dark" id="pNoteGo">Add note</button></div><div class="timeline">' + (evHtml || '<div class="muted">Nothing yet.</div>') + '</div></section>';
+      }).join('') + '</tbody></table>' : '') + '</details>' +
+      '<details class="sect"><summary>Activity (stage moves and system changes)</summary><div class="llist">' + (actHtml || '<div class="muted">Nothing yet.</div>') + '</div></details>';
     dialog(c.name, c.function || 'Candidate', body, isHr() ? '<button class="btn danger small" id="pDel">Delete profile</button><div class="actions"><button class="btn small" id="pEd">Edit details</button></div>' : '');
     var re = function () { openProfile(c.id); };
     addProfileNav(c.id);
@@ -751,6 +798,30 @@
     });
     modal.querySelectorAll('[data-fdel]').forEach(function (b) {
       b.onclick = function () { if (window.confirm('Delete this file?')) api('DELETE', '/api/files/' + b.dataset.fdel).then(function () { return load(); }).then(re).catch(function (e) { toast(e.message); }); };
+    });
+    var cReset = function () { document.getElementById('cEditId').value = ''; document.getElementById('cOut').value = ''; document.getElementById('cFu').value = ''; document.getElementById('cSave').textContent = 'Add to log'; document.getElementById('cCancel').hidden = true; };
+    on('cSave', function () {
+      var eid = document.getElementById('cEditId').value;
+      var b = { at: document.getElementById('cAt').value, channel: document.getElementById('cCh').value, outcome: document.getElementById('cOut').value.trim(), followUp: document.getElementById('cFu').value || null, roleId: document.getElementById('cRole').value || null };
+      if (!b.outcome) { document.getElementById('cErr').textContent = 'Write what happened.'; return; }
+      (eid ? api('PATCH', '/api/comms/' + eid, b) : api('POST', '/api/candidates/' + c.id + '/comms', b))
+        .then(function () { toast(eid ? 'Updated' : 'Added to the log'); return loadComms(); }).then(re).catch(function (e) { document.getElementById('cErr').textContent = e.message; });
+    });
+    on('cCancel', cReset);
+    modal.querySelectorAll('[data-cedit]').forEach(function (b) {
+      b.onclick = function () {
+        var m = comms.filter(function (x) { return x.id === b.dataset.cedit; })[0];
+        document.getElementById('cEditId').value = m.id; document.getElementById('cAt').value = m.at.slice(0, 10); document.getElementById('cCh').value = m.channel;
+        document.getElementById('cOut').value = m.outcome; document.getElementById('cFu').value = (m.followUp || '').slice(0, 10); document.getElementById('cRole').value = m.roleId || '';
+        document.getElementById('cSave').textContent = 'Save changes'; document.getElementById('cCancel').hidden = false;
+        document.getElementById('cform').scrollIntoView({ block: 'center' });
+      };
+    });
+    modal.querySelectorAll('[data-cdel]').forEach(function (b) {
+      b.onclick = function () { if (window.confirm('Delete this log entry?')) api('DELETE', '/api/comms/' + b.dataset.cdel).then(loadComms).then(re).catch(function (e) { toast(e.message); }); };
+    });
+    modal.querySelectorAll('[data-fudone]').forEach(function (b) {
+      b.onclick = function () { api('PATCH', '/api/comms/' + b.dataset.fudone, { followUpDone: true }).then(loadComms).then(re).catch(function (e) { toast(e.message); }); };
     });
     on('pNoteGo', function () {
       var t = document.getElementById('pNote').value.trim();
@@ -810,6 +881,23 @@
   }
 
   // ---------- interviews log ----------
+  function lastContactCell(id) {
+    var l = (state.lastComm || {})[id];
+    return l ? esc(fmtDate(l.lastAt)) + '<div class="sub">' + esc(l.channel) + ' · ' + esc(l.byName || '') + '</div>' : '<span class="muted">None</span>';
+  }
+  function renderFu() {
+    var t = new Date().toISOString().slice(0, 10);
+    var rows = (state.followUps || []).slice().sort(function (x, y) { return x.followUp.localeCompare(y.followUp); });
+    app.innerHTML = hero('Who to contact, and when.', '') + intro('Follow-ups due', 'Every open follow-up date from the communication log, oldest first. Overdue and today are highlighted. Adding a new log entry for a person closes their earlier follow-ups.') +
+      '<section class="card"><div class="tablebox"><table class="pool"><thead><tr><th>Follow up on</th><th>Name</th><th>Phone</th><th>Role</th><th>Last entry</th><th>Logged by</th></tr></thead><tbody>' +
+      (rows.length ? rows.map(function (f) {
+        var due = f.followUp.slice(0, 10) <= t;
+        return '<tr class="row' + (due ? ' fudue' : '') + '" data-id="' + esc(f.candidateId) + '"><td><b>' + esc(fmtDate(f.followUp)) + '</b>' + (f.followUp.slice(0, 10) < t ? '<div class="sub">Overdue</div>' : f.followUp.slice(0, 10) === t ? '<div class="sub">Today</div>' : '') + '</td>' +
+          '<td><div class="nm">' + esc(f.name) + '</div><div class="sub">' + esc([f.lastPosition, f.lastCompany].filter(Boolean).join(' at ')) + '</div></td><td>' + esc(f.phone || '') + '</td><td>' + esc(f.roleTitle || '') + '</td>' +
+          '<td class="reason">' + esc(fmtDate(f.at)) + ' · ' + esc(f.channel) + '<div class="sub">' + esc(f.outcome) + '</div></td><td>' + esc(f.byName || '') + '</td></tr>';
+      }).join('') : '<tr><td colspan="6" class="empty">No follow-ups open.</td></tr>') + '</tbody></table></div></section>';
+    bindRows();
+  }
   function renderHrej() {
     app.innerHTML = '<p class="muted">Loading...</p>';
     api('GET', '/api/hesham-rejections').then(function (r) {

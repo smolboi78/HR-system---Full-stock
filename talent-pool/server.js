@@ -138,6 +138,14 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_ev_cand ON events(candidateId);
   CREATE INDEX IF NOT EXISTS idx_iv_cand ON interviews(candidateId);
   CREATE INDEX IF NOT EXISTS idx_file_cand ON files(candidateId);
+  CREATE TABLE IF NOT EXISTS comms (
+    id TEXT PRIMARY KEY,
+    candidateId TEXT NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+    roleId TEXT, at TEXT NOT NULL, channel TEXT NOT NULL, outcome TEXT NOT NULL,
+    followUp TEXT, followUpDone INTEGER NOT NULL DEFAULT 0,
+    byName TEXT, byLevel TEXT, source TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_comms_cand ON comms(candidateId);
 `);
 // Person columns added after launch (non-destructive).
 // industries: every industry worked in (" | " separated). experience: JSON work history.
@@ -394,7 +402,8 @@ app.get('/api/candidates/:id', (req, res) => {
   if (!fullView(req.user)) events = events.filter((e) => !e.roleId || roleIds.has(e.roleId));
   const interviews = db.prepare('SELECT i.*, r.title AS roleTitle FROM interviews i LEFT JOIN roles r ON r.id = i.roleId WHERE i.candidateId = ? ORDER BY i.date DESC').all(p.id);
   const files = db.prepare('SELECT id, kind, fileName, uploadedAt, uploadedBy FROM files WHERE candidateId = ? ORDER BY uploadedAt DESC').all(p.id);
-  res.json({ candidate: p, applications: apps, events, interviews, files });
+  const comms = db.prepare('SELECT m.*, r.title AS roleTitle FROM comms m LEFT JOIN roles r ON r.id = m.roleId WHERE m.candidateId = ? ORDER BY m.at DESC, m.createdAt DESC').all(p.id);
+  res.json({ candidate: p, applications: apps, events, interviews, files, comms });
 });
 
 app.post('/api/candidates', hrOnly, (req, res) => {
@@ -458,7 +467,7 @@ app.post('/api/candidates/:id/merge', hrOnly, (req, res) => {
       db.prepare('DELETE FROM applications WHERE id = ?').run(drop.id);
       if (keepFrom) db.prepare('UPDATE applications SET candidateId = ? WHERE id = ?').run(to.id, a.id);
     });
-    ['events', 'interviews', 'files'].forEach((tb) => db.prepare(`UPDATE ${tb} SET candidateId = ? WHERE candidateId = ?`).run(to.id, from.id));
+    ['events', 'interviews', 'files', 'comms'].forEach((tb) => db.prepare(`UPDATE ${tb} SET candidateId = ? WHERE candidateId = ?`).run(to.id, from.id));
     db.prepare('DELETE FROM candidates WHERE id = ?').run(from.id);
     logEvent({ candidateId: to.id, type: 'note', byName: req.user.name, byLevel: 'hr', text: `Merged duplicate profile "${from.name}" (${from.searchBatch || 'no source'}) into this one.` });
     db.exec('COMMIT');
@@ -716,6 +725,57 @@ function ivClean(b) {
 }
 // People Hesham (Hesham's login, level2) rejected before an interview, with his reason and every note he wrote on them.
 // Old sign-off board rejections are not included: those happened before Omar's step existed.
+// ---- communication log: real contact with the candidate (Nesma and Omar add; everyone can read) ----
+const CHANNELS = ['Phone call', 'WhatsApp message', 'Email', 'LinkedIn message'];
+const canLog = (u) => u.level === 'hr' || u.level === 'level1';
+const dateOnly = (v) => { const x = str(v); return x && /^\d{4}-\d{2}-\d{2}/.test(x) ? x.slice(0, 16) : null; };
+app.post('/api/candidates/:id/comms', (req, res) => {
+  if (!canLog(req.user)) return res.status(403).json({ error: 'Only Nesma and Omar can add to the communication log.' });
+  const p = getPerson(req.params.id); const b = req.body || {};
+  if (!p) return res.status(404).json({ error: 'Not found.' });
+  if (!CHANNELS.includes(b.channel)) return res.status(400).json({ error: 'Choose how you contacted them.' });
+  const outcome = str(b.outcome);
+  if (!outcome) return res.status(400).json({ error: 'Write what happened.' });
+  const id = uid(); const t = now();
+  db.prepare(`INSERT INTO comms (id, candidateId, roleId, at, channel, outcome, followUp, byName, byLevel, source, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, p.id, str(b.roleId), dateOnly(b.at) || t.slice(0, 16), b.channel, outcome,
+    dateOnly(b.followUp), str(b.byName) && req.user.system ? str(b.byName) : req.user.name, req.user.system ? (str(b.byLevel) || 'hr') : req.user.level, str(b.source), t, t);
+  // a new contact closes the earlier open follow-ups for this person
+  // a new contact closes earlier open follow-ups (only those logged on or before this contact's date)
+  if (!b.keepFollowUps) { const at = db.prepare('SELECT at FROM comms WHERE id = ?').get(id).at; db.prepare('UPDATE comms SET followUpDone = 1 WHERE candidateId = ? AND id != ? AND followUp IS NOT NULL AND at <= ?').run(p.id, id, at); }
+  res.json(db.prepare('SELECT * FROM comms WHERE id = ?').get(id));
+});
+app.patch('/api/comms/:id', (req, res) => {
+  const m = db.prepare('SELECT * FROM comms WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Not found.' });
+  if (!(req.user.level === 'hr' || (req.user.level === 'level1' && m.byName === req.user.name))) return res.status(403).json({ error: 'You can only edit your own entries.' });
+  const b = req.body || {}; const sets = [], vals = [];
+  if ('at' in b && dateOnly(b.at)) { sets.push('at = ?'); vals.push(dateOnly(b.at)); }
+  if ('channel' in b && CHANNELS.includes(b.channel)) { sets.push('channel = ?'); vals.push(b.channel); }
+  if ('outcome' in b && str(b.outcome)) { sets.push('outcome = ?'); vals.push(str(b.outcome)); }
+  if ('followUp' in b) { sets.push('followUp = ?'); vals.push(dateOnly(b.followUp)); }
+  if ('followUpDone' in b) { sets.push('followUpDone = ?'); vals.push(b.followUpDone ? 1 : 0); }
+  if (!sets.length) return res.status(400).json({ error: 'Nothing to update.' });
+  db.prepare(`UPDATE comms SET ${sets.join(', ')}, updatedAt = ? WHERE id = ?`).run(...vals, now(), m.id);
+  res.json(db.prepare('SELECT * FROM comms WHERE id = ?').get(m.id));
+});
+app.delete('/api/comms/:id', (req, res) => {
+  const m = db.prepare('SELECT * FROM comms WHERE id = ?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Not found.' });
+  if (!(req.user.level === 'hr' || (req.user.level === 'level1' && m.byName === req.user.name))) return res.status(403).json({ error: 'You can only delete your own entries.' });
+  db.prepare('DELETE FROM comms WHERE id = ?').run(m.id);
+  res.json({ ok: true });
+});
+// Latest contact and open follow-up per person (for lists), and the follow-ups due list.
+app.get('/api/comms-summary', (req, res) => {
+  const last = db.prepare(`SELECT candidateId, MAX(at) AS lastAt, COUNT(*) AS n FROM comms GROUP BY candidateId`).all();
+  const fu = db.prepare(`SELECT m.*, c.name, c.phone, c.title AS lastPosition, c.company AS lastCompany, r.title AS roleTitle
+    FROM comms m JOIN candidates c ON c.id = m.candidateId LEFT JOIN roles r ON r.id = m.roleId
+    WHERE m.followUp IS NOT NULL AND m.followUpDone = 0 ORDER BY m.followUp`).all();
+  const lastRow = db.prepare('SELECT channel, outcome, byName FROM comms WHERE candidateId = ? ORDER BY at DESC, createdAt DESC LIMIT 1');
+  res.json({ last: last.map((l) => ({ ...l, ...lastRow.get(l.candidateId) })), followUps: fu });
+});
+
 app.get('/api/hesham-rejections', (req, res) => {
   const rows = db.prepare(`SELECT a.*, r.title AS roleTitle, c.name, c.title AS lastPosition, c.company AS lastCompany, c.linkedinUrl
     FROM applications a JOIN roles r ON r.id = a.roleId JOIN candidates c ON c.id = a.candidateId
