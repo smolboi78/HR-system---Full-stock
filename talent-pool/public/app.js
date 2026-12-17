@@ -721,7 +721,7 @@
     var evs = d.events.filter(function (e) { return e.type !== 'import'; });
     // Sort note events: profile summaries (imported from the old board / ATS), system records (moves, holds, imports) and real team notes.
     var isSummary = function (e) { return e.type === 'note' && (/\(old ATS\)/.test(e.byName || '') || (/\(old sign-off board\)/.test(e.byName || '') && /^Screening notes:/.test(e.text || ''))); };
-    var isSystem = function (e) { return e.type === 'note' && /^Nesma$/.test(e.byName || '') && /^(Came from the old sign-off board|Reason updated|Put on hold|Taken off hold|Marked "Phone|Moved back|Put back|Removed from|Outreach \(from|Headhunting tracker:|Messaged on LinkedIn|Outlook:|SC & Sales Candidates sheet|Phone: )/.test(e.text || ''); };
+    var isSystem = function (e) { return e.type === 'note' && /^Nesma$/.test(e.byName || '') && /^(Came from the old sign-off board|Reason updated|Put on hold|Taken off hold|Marked "Phone|Moved back|Put back|Removed from|Outreach \(from|Headhunting tracker|Full name:|Found only in the Outlook|Merged |Messaged on LinkedIn|Outlook:|SC & Sales Candidates sheet|Phone: )/.test(e.text || ''); };
     var sumSeen = {};
     var sumParts = [];
     if (c.notes) { sumParts.push({ text: c.notes }); sumSeen[c.notes.trim()] = 1; }
