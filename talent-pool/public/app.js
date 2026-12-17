@@ -775,8 +775,9 @@
       '<label>Date<input type="date" id="cAt" value="' + today + '"></label>' +
       '<label>How<select id="cCh"><option>Phone call</option><option>WhatsApp message</option><option>Email</option><option>LinkedIn message</option></select></label>' +
       '<label>Role (optional)<select id="cRole"><option value="">Not for a specific role</option>' + d.applications.map(function (a) { return '<option value="' + esc(a.roleId) + '">' + esc(a.roleTitle) + '</option>'; }).join('') +
-        // extra roles always offered in the log, even if the person is not in that role yet
-        state.roles.filter(function (r) { return ['Commercial Manager'].indexOf(r.title) >= 0 && !d.applications.some(function (a) { return a.roleId === r.id; }); }).map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.title) + '</option>'; }).join('') + '</select></label>' +
+        // the person's own roles first, then every other open role
+        (function () { var other = state.roles.filter(function (r) { return r.status !== 'closed' && !/^Demo/.test(r.title) && !d.applications.some(function (a) { return a.roleId === r.id; }); }).sort(function (x, y) { return x.title.localeCompare(y.title); });
+          return other.length ? '<optgroup label="' + (d.applications.length ? 'Other open roles' : 'Open roles') + '">' + other.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.title) + '</option>'; }).join('') + '</optgroup>' : ''; })() + '</select></label>' +
       '<label>Follow up on (optional)<input type="date" id="cFu"></label></div>' +
       '<label class="wide">What happened<textarea id="cOut" rows="2" placeholder="e.g. No answer, will call again tomorrow / Interested, sent the JD / Current package 30k, notice 1 month"></textarea></label>' +
       '<input type="hidden" id="cEditId"><div class="err" id="cErr"></div><div class="actions"><button class="btn small ghost" id="cCancel" hidden>Cancel edit</button><button class="btn small dark" id="cSave">Add to log</button></div></div>' : '';
