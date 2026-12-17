@@ -273,3 +273,8 @@ details.sect[open] summary{margin-bottom:10px}
 details.sect h4{margin:12px 0 6px;font-size:14px}
 table.pool tr.fudue td{background:#FFF3F2}
 [hidden]{display:none!important}
+
+.glance > div{min-width:0}
+.glance .groles{grid-column:1 / -1}
+.glance .gpills{display:flex;flex-wrap:wrap;gap:6px}
+.glance .gpills .pill{white-space:normal;max-width:100%;line-height:1.35;border-radius:8px;overflow-wrap:anywhere}

@@ -755,7 +755,7 @@
       '<div><div class="l">Now</div><div>' + esc([c.title, c.company].filter(Boolean).join(' at ') || 'Not stated') + '</div></div>' +
       '<div><div class="l">Last contact</div><div>' + (lastC ? '<b>' + esc(fmtDate(lastC.at)) + '</b> · ' + esc(lastC.channel) + ' · ' + esc(lastC.byName || '') + '<div class="sub">' + esc(lastC.outcome) + '</div>' : '<span class="muted">No contact logged</span>') + '</div></div>' +
       '<div><div class="l">Next follow-up</div><div>' + (openFu ? '<span class="' + (openFu.followUp.slice(0, 10) <= today ? 'duetxt' : '') + '">' + esc(fmtDate(openFu.followUp)) + '</span>' : '<span class="muted">None</span>') + '</div></div>' +
-      '<div><div class="l">Roles</div><div>' + (d.applications.length ? d.applications.map(function (a) { return '<span class="pill st-' + esc(a.stage) + '">' + esc(a.roleTitle) + ': ' + esc(stageLabel(a.stage)) + '</span>'; }).join(' ') : '<span class="muted">In the pool, no role</span>') + '</div></div>' +
+      '<div class="groles"><div class="l">Roles</div><div class="gpills">' + (d.applications.length ? d.applications.map(function (a) { return '<span class="pill st-' + esc(a.stage) + '">' + esc(a.roleTitle) + ': ' + esc(stageLabel(a.stage)) + '</span>'; }).join(' ') : '<span class="muted">In the pool, no role</span>') + '</div></div>' +
       '</div>';
     var body = summary +
       '<div class="links">' + (safeUrl(c.linkedinUrl) ? '<a class="btn small" href="' + esc(c.linkedinUrl) + '" target="_blank" rel="noopener">Open LinkedIn profile</a>' : '') +
