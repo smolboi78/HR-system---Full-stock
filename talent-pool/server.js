@@ -802,6 +802,25 @@ app.get('/api/hesham-rejections', (req, res) => {
   res.json({ rejections: out });
 });
 
+// People Omar (level1) rejected, at any stage, with his reason and every note he wrote on them. HR only.
+app.get('/api/omar-rejections', hrOnly, (req, res) => {
+  const rows = db.prepare(`SELECT a.*, r.title AS roleTitle, c.name, c.title AS lastPosition, c.company AS lastCompany, c.linkedinUrl
+    FROM applications a JOIN roles r ON r.id = a.roleId JOIN candidates c ON c.id = a.candidateId
+    WHERE a.stage IN ('rejected', 'rejected_after')`).all();
+  const lastMove = db.prepare(`SELECT * FROM events WHERE candidateId = ? AND roleId = ? AND type = 'move' AND toStage = ? ORDER BY at DESC LIMIT 1`);
+  const notes = db.prepare(`SELECT at, byName, text, roleId FROM events WHERE candidateId = ? AND type = 'note' AND byLevel = 'level1' ORDER BY at DESC`);
+  const out = [];
+  rows.forEach((a) => {
+    const ev = lastMove.get(a.candidateId, a.roleId, a.stage);
+    const byOmar = ev ? ev.byLevel === 'level1' : /^omar/i.test(a.reasonBy || '');
+    if (!byOmar) return;
+    out.push({ ...a, rejectedAt: ev ? ev.at : a.stageAt, rejectedBy: ev ? ev.byName : a.reasonBy, rejectedFrom: ev ? ev.fromStage : a.endedFrom,
+      heshamNotes: notes.all(a.candidateId).filter((n) => !n.roleId || n.roleId === a.roleId) });
+  });
+  out.sort((x, y) => String(y.rejectedAt).localeCompare(String(x.rejectedAt)));
+  res.json({ rejections: out });
+});
+
 app.get('/api/interviews', (req, res) => {
   let rows = db.prepare(`SELECT i.*, r.title AS roleTitle, c.name, c.title AS lastPosition, c.company AS lastCompany
     FROM interviews i JOIN candidates c ON c.id = i.candidateId LEFT JOIN roles r ON r.id = i.roleId ORDER BY i.date DESC`).all();
