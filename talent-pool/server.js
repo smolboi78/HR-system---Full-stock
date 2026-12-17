@@ -50,7 +50,16 @@ const SEE_FROM = { hr: -1, level1: 0, level2: -1 };
 const fullView = (u) => u.level === 'hr' || u.level === 'level2' || u.level === 'level1';
 // Which moves each level can make: from stage -> allowed targets.
 const MOVES = {
-  level1: { nesma: ['omar', 'rejected'], omar: ['nesma', 'rejected'] },
+  level1: {
+    // Omar moves people along the funnel like Nesma, except Hesham's own decisions (picking from Omar's shortlist, approving after the phone screen)
+    nesma: ['omar', 'rejected'], omar: ['nesma', 'rejected'],
+    hesham: ['phoned', 'scheduled', 'omar', 'rejected', 'not_interested'],
+    phoned: ['scheduled', 'rejected', 'hesham'],
+    scheduled: ['interviewed', 'rejected_after', 'not_interested', 'hesham'],
+    interviewed: ['offer', 'rejected_after', 'not_interested'],
+    offer: ['hired', 'not_interested', 'rejected_after'],
+    hired: ['offer'], not_interested: ['nesma'], rejected_after: ['interviewed'], rejected: ['nesma']
+  },
   level2: {
     omar: ['hesham', 'rejected'],
     hesham: ['omar', 'scheduled', 'rejected', 'not_interested'],

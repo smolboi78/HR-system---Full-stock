@@ -9,7 +9,16 @@
   var NEEDS_REASON = { rejected: 1, rejected_after: 1, not_interested: 1 };
   var SEE_FROM = { hr: -1, level1: 0, level2: -1 };
   var MOVES = {
-    level1: { nesma: ['omar', 'rejected'], omar: ['nesma', 'rejected'] },
+    level1: {
+      // Omar moves people along the funnel like Nesma, except Hesham's own decisions (picking from Omar's shortlist, approving after the phone screen)
+      nesma: ['omar', 'rejected'], omar: ['nesma', 'rejected'],
+      hesham: ['phoned', 'scheduled', 'omar', 'rejected', 'not_interested'],
+      phoned: ['scheduled', 'rejected', 'hesham'],
+      scheduled: ['interviewed', 'rejected_after', 'not_interested', 'hesham'],
+      interviewed: ['offer', 'rejected_after', 'not_interested'],
+      offer: ['hired', 'not_interested', 'rejected_after'],
+      hired: ['offer'], not_interested: ['nesma'], rejected_after: ['interviewed'], rejected: ['nesma']
+    },
     level2: {
       omar: ['hesham', 'rejected'],
       hesham: ['omar', 'scheduled', 'rejected', 'not_interested'],
@@ -33,12 +42,12 @@
     rejected_after: ['interviewed'],
     rejected: ['nesma']
   };
-  var LEVEL_LABEL = { hr: 'HR (full access)', level1: "Omar's level (reviews Nesma's shortlist)", level2: "Hesham's level (reviews Omar's shortlist)" };
+  var LEVEL_LABEL = { hr: 'HR (full access)', level1: "Omar's level (reviews Nesma's shortlist and moves people along the funnel)", level2: "Hesham's level (reviews Omar's shortlist)" };
   var STAGE_DESC = {
     nesma: "Candidates Nesma picked from the pool for a role. Omar reviews them here: move the ones he wants to Omar's shortlist, reject the rest with a reason.",
     omar: "Omar's picks. Hesham reviews them here: move the ones he wants to Hesham's shortlist, reject the rest with a reason.",
-    hesham: "Hesham's picks. \"Interview right away\" people go straight to Interview scheduled. \"Phone interview first\" people get a phone screen, then Nesma moves them to Phone screening done with the feedback.",
-    phoned: 'Phone screen done, with the feedback. Hesham reads it and either approves for an interview or rejects with a reason. Approved people stay here until Nesma books the interview date, which moves them to Interview scheduled.',
+    hesham: "Hesham's picks. \"Interview right away\" people go straight to Interview scheduled. \"Phone interview first\" people get a phone screen, then Nesma or Omar moves them to Phone screening done with the feedback.",
+    phoned: 'Phone screen done, with the feedback. Hesham reads it and either approves for an interview or rejects with a reason. Approved people stay here until Nesma or Omar books the interview date, which moves them to Interview scheduled.',
     scheduled: 'Interviews booked. After the interview, move them to Interviewed & shortlisted or Rejected after interview.',
     interviewed: 'Interviewed and still in the running.',
     offer: 'An offer is out or being prepared.',
@@ -557,7 +566,7 @@
   function approve(appIds, after) {
     if (!appIds.length) return;
     dialog('Approve for interview', appIds.length + ' candidate' + (appIds.length > 1 ? 's' : ''),
-      '<p>They stay in Phone screening done, marked "Approved for interview", until Nesma books the interview date.</p><label class="fld">Note for Nesma (optional)<textarea id="apnote" rows="2" placeholder="e.g. preferred days, who should attend"></textarea></label><div class="err" id="aperr"></div>',
+      '<p>They stay in Phone screening done, marked "Approved for interview", until Nesma or Omar books the interview date.</p><label class="fld">Note for Nesma (optional)<textarea id="apnote" rows="2" placeholder="e.g. preferred days, who should attend"></textarea></label><div class="err" id="aperr"></div>',
       '<span></span><div class="actions"><button class="btn ghost small" id="apno">Cancel</button><button class="btn dark small" id="apgo">Approve for interview</button></div>');
     on('apno', closeModal);
     on('apgo', function () {
