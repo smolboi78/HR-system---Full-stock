@@ -55,7 +55,7 @@ const MOVES = {
     nesma: ['omar', 'rejected'], omar: ['nesma', 'rejected'],
     hesham: ['phoned', 'scheduled', 'omar', 'rejected', 'not_interested'],
     phoned: ['scheduled', 'rejected', 'hesham'],
-    scheduled: ['interviewed', 'rejected_after', 'not_interested', 'hesham'],
+    scheduled: ['interviewed', 'rejected_after', 'rejected', 'not_interested', 'hesham'],
     interviewed: ['offer', 'rejected_after', 'not_interested'],
     offer: ['hired', 'not_interested', 'rejected_after'],
     hired: ['offer'], not_interested: ['nesma'], rejected_after: ['interviewed'], rejected: ['nesma']
@@ -66,7 +66,7 @@ const MOVES = {
     // after Nesma's phone screen, Hesham reads the feedback and either books the interview or rejects with a reason
     // Hesham approves (stays in Phone screening done, marked approved) or rejects; Nesma books the date to move them on
     phoned: ['rejected'],
-    scheduled: ['hesham', 'interviewed', 'rejected_after', 'not_interested'],
+    scheduled: ['hesham', 'interviewed', 'rejected_after', 'rejected', 'not_interested'],
     interviewed: ['offer', 'rejected_after', 'not_interested'],
     offer: ['hired', 'not_interested', 'rejected_after']
   }

@@ -14,7 +14,7 @@
       nesma: ['omar', 'rejected'], omar: ['nesma', 'rejected'],
       hesham: ['phoned', 'scheduled', 'omar', 'rejected', 'not_interested'],
       phoned: ['scheduled', 'rejected', 'hesham'],
-      scheduled: ['interviewed', 'rejected_after', 'not_interested', 'hesham'],
+      scheduled: ['interviewed', 'rejected_after', 'rejected', 'not_interested', 'hesham'],
       interviewed: ['offer', 'rejected_after', 'not_interested'],
       offer: ['hired', 'not_interested', 'rejected_after'],
       hired: ['offer'], not_interested: ['nesma'], rejected_after: ['interviewed'], rejected: ['nesma']
@@ -23,7 +23,7 @@
       omar: ['hesham', 'rejected'],
       hesham: ['omar', 'scheduled', 'rejected', 'not_interested'],
       phoned: ['approve', 'rejected'],
-      scheduled: ['hesham', 'interviewed', 'rejected_after', 'not_interested'],
+      scheduled: ['hesham', 'interviewed', 'rejected_after', 'rejected', 'not_interested'],
       interviewed: ['offer', 'rejected_after', 'not_interested'],
       offer: ['hired', 'not_interested', 'rejected_after']
     }
@@ -34,7 +34,7 @@
     omar: ['hesham', 'nesma', 'rejected'],
     hesham: ['phoned', 'scheduled', 'omar', 'rejected', 'not_interested'],
     phoned: ['scheduled', 'approve', 'rejected', 'hesham'],
-    scheduled: ['interviewed', 'rejected_after', 'not_interested', 'hesham'],
+    scheduled: ['interviewed', 'rejected_after', 'rejected', 'not_interested', 'hesham'],
     interviewed: ['offer', 'rejected_after', 'not_interested'],
     offer: ['hired', 'not_interested', 'rejected_after'],
     hired: ['offer'],
@@ -476,7 +476,8 @@
     if (!a.nextStep || ['hesham', 'phoned', 'scheduled'].indexOf(a.stage) < 0) return '';
     return a.nextStep === 'phone' ? ' <span class="pill nx-phone" title="' + esc(a.phoneNotes || '') + '">Phone interview first</span>' : ' <span class="pill nx-int">Interview right away</span>';
   }
-  function moveBtnLabel(to) {
+  function moveBtnLabel(to, from) {
+    if (to === 'rejected' && from === 'scheduled') return 'Reject, no interview';
     return { rejected: 'Reject', rejected_after: 'Reject after interview', not_interested: 'Not interested', scheduled: 'Schedule interview', phoned: 'Phone screening done', approve: 'Approve for interview' }[to] || ('Move to ' + stageLabel(to));
   }
   function renderStage(t) {
@@ -504,7 +505,7 @@
       }).join('') + '</div><label class="search1">Search<input id="q" type="search" placeholder="Name, company, reason..." value="' + esc(state.q) + '"></label></section>';
     html += '<section class="card"><div class="cardhead"><h2>' + rows.length + ' candidate' + (rows.length === 1 ? '' : 's') + '</h2><div class="actions">' +
       (moves.length ? (nSel ? '<span class="selinfo">' + nSel + ' selected</span>' + moves.map(function (to) {
-        return '<button class="btn small ' + (NEEDS_REASON[to] ? 'danger' : 'dark') + '" data-bulk="' + to + '">' + esc(moveBtnLabel(to)) + '</button>';
+        return '<button class="btn small ' + (NEEDS_REASON[to] ? 'danger' : 'dark') + '" data-bulk="' + to + '">' + esc(moveBtnLabel(to, t.key)) + '</button>';
       }).join('') : '<span class="muted">Tick candidates to move or reject them.</span>') : '<span class="muted">View only at this stage.</span>') +
       '</div></div><div class="tablebox"><table class="pool"><thead><tr>' + (moves.length ? '<th class="ck"><input type="checkbox" id="ckAll"></th>' : '') +
       cols.map(function (c) { return '<th data-sort="' + c.key + '">' + esc(c.label) + (state.sort === c.key ? '<span class="ar">' + (state.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>'; }).join('') +
@@ -596,8 +597,9 @@
         '<label class="fld" id="mvphoneBox" hidden>What do you want to find out in the phone interview? (required)<textarea id="mvphone" rows="3" placeholder="e.g. current package, notice period, why he left his last job, experience with cold chain"></textarea></label>' : '') +
       (to === 'scheduled' ? '<label class="fld">Interview date and time<input type="datetime-local" id="mvdate"></label>' : '') +
       '<label class="fld">' + (needR ? 'Reason (required)' : 'Note (optional)') + '<textarea id="mvreason" rows="3" placeholder="' + (needR ? 'Why? This is saved on the profile and shown in the pool.' : '') + '"></textarea></label><div class="err" id="mverr"></div>';
-    dialog(moveBtnLabel(to), appIds.length + ' candidate' + (appIds.length > 1 ? 's' : ''), body,
-      '<span></span><div class="actions"><button class="btn ghost small" id="mvno">Cancel</button><button class="btn small ' + (needR ? 'danger' : 'dark') + '" id="mvgo">' + esc(moveBtnLabel(to)) + '</button></div>');
+    var mvFrom = (state.apps.filter(function (x) { return x.id === appIds[0]; })[0] || {}).stage;
+    dialog(moveBtnLabel(to, mvFrom), appIds.length + ' candidate' + (appIds.length > 1 ? 's' : ''), body,
+      '<span></span><div class="actions"><button class="btn ghost small" id="mvno">Cancel</button><button class="btn small ' + (needR ? 'danger' : 'dark') + '" id="mvgo">' + esc(moveBtnLabel(to, mvFrom)) + '</button></div>');
     on('mvno', closeModal);
     modal.querySelectorAll('input[name=mvnext]').forEach(function (r) {
       r.onchange = function () { document.getElementById('mvphoneBox').hidden = r.value !== 'phone' || !r.checked; };
@@ -720,7 +722,7 @@
         (a.criteria ? (function () { try { var cr = JSON.parse(a.criteria); return '<div class="sub">' + (a.score != null ? 'Screening score ' + esc(a.score) + ' · ' : '') + cr.map(function (x) { return esc(x.q) + ': <b>' + esc(x.verdict) + '</b>'; }).join(' · ') + '</div>'; } catch (e) { return ''; } })() : '') +
         (a.reason ? '<div class="reasonbox"><b>Reason' + (a.reasonBy ? ' (' + esc(a.reasonBy) + ', at ' + esc(stageLabel(a.endedFrom)) + ')' : '') + ':</b> ' + esc(a.reason) + '</div>' : '') +
         '</div></div><div class="actions">' + moves.map(function (to) {
-          return '<button class="btn small ' + (NEEDS_REASON[to] ? 'danger' : 'ghost') + '" data-pmove="' + esc(a.id) + '" data-to="' + to + '">' + esc(moveBtnLabel(to)) + '</button>';
+          return '<button class="btn small ' + (NEEDS_REASON[to] ? 'danger' : 'ghost') + '" data-pmove="' + esc(a.id) + '" data-to="' + to + '">' + esc(moveBtnLabel(to, a.stage)) + '</button>';
         }).join('') + (isHr() ? '<button class="btn small ghost" data-hold="' + esc(a.id) + '">' + (a.onHold ? 'Take off hold' : 'Put on hold') + '</button><button class="btn small ghost" data-rmapp="' + esc(a.id) + '">Remove from role</button>' : '') + '</div></div>';
     }).join('') : '<div class="muted">Not in any role yet.</div>';
     var ivHtml = d.interviews.length ? '<table class="hist"><tbody>' + d.interviews.map(function (i) {

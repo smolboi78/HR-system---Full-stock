@@ -282,3 +282,5 @@ table.pool tr.fudue td{background:#FFF3F2}
 .sumblock{margin:0 0 12px}
 .sumblock .sub{margin-bottom:4px}
 .sumblock .notes{white-space:pre-wrap}
+
+.pill.hold{white-space:normal;border-radius:8px;line-height:1.4;max-width:100%;overflow-wrap:anywhere}
