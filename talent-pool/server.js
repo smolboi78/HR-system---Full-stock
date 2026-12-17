@@ -153,7 +153,7 @@ db.exec(`
 // legacyKey: id in the old sign-off board / ATS, so re-running the migration never duplicates people.
 const have = db.prepare('PRAGMA table_info(candidates)').all().map((c) => c.name);
 ['industries', 'experience', 'viewedAt', 'status', 'statusAt', 'statusBy', 'interviewDate', 'pool',
-  'phone', 'email', 'package', 'expectedPackage', 'noticePeriod', 'source', 'referredBy', 'legacyKey']
+  'phone', 'email', 'package', 'expectedPackage', 'noticePeriod', 'source', 'referredBy', 'legacyKey', 'schools']
   .forEach((c) => { if (!have.includes(c)) db.exec(`ALTER TABLE candidates ADD COLUMN ${c} TEXT`); });
 // Hesham's choice when he takes someone from Omar's shortlist: 'interview' (interview right away) or 'phone' (phone interview first),
 // with what he wants to find out on the phone.
@@ -166,7 +166,7 @@ const FIELDS = [
   'name', 'title', 'company', 'industry', 'companySize', 'function', 'major', 'majorGroup',
   'gucLink', 'gradYear', 'yearsExp', 'band', 'location', 'linkedinUrl', 'school', 'searchBatch',
   'addedOn', 'notes', 'industries', 'experience', 'pool', 'phone', 'email', 'package',
-  'expectedPackage', 'noticePeriod', 'source', 'referredBy', 'legacyKey'
+  'expectedPackage', 'noticePeriod', 'source', 'referredBy', 'legacyKey', 'schools'
 ];
 
 const now = () => new Date().toISOString();

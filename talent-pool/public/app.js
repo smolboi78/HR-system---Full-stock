@@ -126,6 +126,10 @@
       if (r.length) r.push('Rejected by anyone');
       return r;
     }
+    if (key === 'school') {
+      var sc = (c.schools || c.school || '').split(' | ').map(function (x) { return x.trim(); }).filter(Boolean);
+      return sc.length ? sc : ['Not checked yet'];
+    }
     if (!MULTI[key]) return [c[key] || 'Not stated'];
     var v = (c[key] || '').split(' | ').filter(Boolean);
     return v.length ? v : ['Not yet checked'];
@@ -781,7 +785,7 @@
       '<section><h3>Files</h3>' + filesHtml + (isHr() ? '<label class="btn small ghost upl">Upload CV or file<input type="file" id="pUp" hidden></label>' : '') + '</section>' +
       '<section><h3>Internal notes</h3><div class="addnote"><textarea id="pNote" rows="2" placeholder="A note for the team (not contact with the candidate)"></textarea><button class="btn small dark" id="pNoteGo">Add note</button></div><div class="llist">' + (noteHtml || '<div class="muted">No notes.</div>') + '</div></section>' +
       '<details class="sect"><summary>Profile details</summary><div class="facts">' + fact('Industry', c.industry) + fact('Function', c.function) + fact('Location', c.location) +
-      fact('University', c.school) + fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) + fact('Experience band', c.band) +
+      fact('University', c.school) + (c.schools && c.schools !== c.school ? fact('All universities', c.schools.split(' | ').join(', ')) : '') + fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) + fact('Experience band', c.band) +
       fact('Current package', c.package) + fact('Expected package', c.expectedPackage) + fact('Notice period', c.noticePeriod) +
       fact('Source', [c.source, c.referredBy ? 'referred by ' + c.referredBy : ''].filter(Boolean).join(', ')) + fact('Found in', c.searchBatch) + fact('Added on', c.addedOn) + '</div>' +
       (exp(c).length ? '<h4>Work history and industries</h4><table class="hist"><tbody>' + exp(c).map(function (x) {
