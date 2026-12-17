@@ -719,13 +719,27 @@
         (isHr() ? ' <button class="link" data-fdel="' + esc(f.id) + '">Delete</button>' : '') + '</div>';
     }).join('') : '<div class="muted">No files.</div>';
     var evs = d.events.filter(function (e) { return e.type !== 'import'; });
+    // Sort note events: profile summaries (imported from the old board / ATS), system records (moves, holds, imports) and real team notes.
+    var isSummary = function (e) { return e.type === 'note' && (/\(old ATS\)/.test(e.byName || '') || (/\(old sign-off board\)/.test(e.byName || '') && /^Screening notes:/.test(e.text || ''))); };
+    var isSystem = function (e) { return e.type === 'note' && /^Nesma$/.test(e.byName || '') && /^(Came from the old sign-off board|Reason updated|Put on hold|Taken off hold|Marked "Phone|Moved back|Put back|Removed from|Outreach \(from|Headhunting tracker:|Messaged on LinkedIn|Outlook:|SC & Sales Candidates sheet|Phone: )/.test(e.text || ''); };
+    var sumSeen = {};
+    var sumParts = [];
+    if (c.notes) { sumParts.push({ text: c.notes }); sumSeen[c.notes.trim()] = 1; }
+    evs.filter(isSummary).forEach(function (e) {
+      var t = (e.text || '').replace(/^Screening notes:\s*/, '').trim();
+      if (!t || sumSeen[t]) return; sumSeen[t] = 1; sumParts.push({ text: t, role: e.roleTitle, at: e.at, by: e.byName });
+    });
+    var summaryHtml = sumParts.map(function (x) {
+      return '<div class="sumblock">' + (x.role || x.at ? '<div class="sub">' + (x.role ? '<span class="pill">' + esc(x.role) + '</span> ' : '') + esc([x.at ? fmtDate(x.at) : '', x.by ? x.by.replace(/^Nesma /, 'from the ') : ''].filter(Boolean).join(' · ')) + '</div>' : '') + '<div class="notes">' + esc(x.text) + '</div></div>';
+    }).join('');
+    evs = evs.filter(function (e) { return !isSummary(e); }).map(function (e) { return isSystem(e) ? Object.assign({}, e, { type: 'record' }) : e; });
     var noteHtml = evs.filter(function (e) { return e.type === 'note'; }).map(function (e) {
       return '<div class="lrow"><div class="ldate">' + esc(fmtDate(e.at)) + '</div><div class="lwho">' + esc(e.byName || '') + '</div><div class="ltext">' + (e.roleTitle ? '<span class="pill">' + esc(e.roleTitle) + '</span> ' : '') + esc(e.text || '') + '</div></div>';
     }).join('');
     var actHtml = evs.filter(function (e) { return e.type !== 'note'; }).map(function (e) {
       var what = e.type === 'move'
         ? (e.fromStage ? esc(stageLabel(e.fromStage)) + ' → ' : 'Added to ') + '<b>' + esc(stageLabel(e.toStage)) + '</b>' + (e.roleTitle ? ' (' + esc(e.roleTitle) + ')' : '')
-        : esc(e.type === 'created' ? 'Added to the pool' : e.type === 'interview' ? 'Interview recorded' : e.type === 'legacy' ? 'Old sign-off board' + (e.roleTitle ? ' (' + e.roleTitle + ')' : '') : e.type);
+        : esc(e.type === 'created' ? 'Added to the pool' : e.type === 'interview' ? 'Interview recorded' : e.type === 'legacy' ? 'Old sign-off board' + (e.roleTitle ? ' (' + e.roleTitle + ')' : '') : e.type === 'record' ? 'Record' + (e.roleTitle ? ' (' + e.roleTitle + ')' : '') : e.type);
       return '<div class="lrow"><div class="ldate">' + esc(fmtDate(e.at)) + '</div><div class="lwho">' + esc(e.byName || '') + '</div><div class="ltext">' + what + (e.text && e.type !== 'created' ? '<div class="sub">' + esc(e.text) + '</div>' : '') + '</div></div>';
     }).join('');
     var comms = d.comms || [];
@@ -762,6 +776,7 @@
       (isHr() ? '<button class="btn small ghost" id="pAddRole">Add to a role</button>' : '') + '</div>' +
       '<section><h3>Communication log</h3>' + commForm + commHtml + '</section>' +
       '<section><h3>Roles and stages</h3>' + appsHtml + '</section>' +
+      (summaryHtml ? '<section><h3>Summary</h3>' + summaryHtml + '</section>' : '') +
       '<section><h3>Interviews</h3>' + ivHtml + (isHr() ? '<button class="btn small ghost" id="pAddIv">Add interview</button>' : '') + '</section>' +
       '<section><h3>Files</h3>' + filesHtml + (isHr() ? '<label class="btn small ghost upl">Upload CV or file<input type="file" id="pUp" hidden></label>' : '') + '</section>' +
       '<section><h3>Internal notes</h3><div class="addnote"><textarea id="pNote" rows="2" placeholder="A note for the team (not contact with the candidate)"></textarea><button class="btn small dark" id="pNoteGo">Add note</button></div><div class="llist">' + (noteHtml || '<div class="muted">No notes.</div>') + '</div></section>' +
@@ -769,7 +784,6 @@
       fact('University', c.school) + fact('Major', c.major) + fact('Degree type', c.gucLink) + fact('Graduated', c.gradYear) + fact('Experience band', c.band) +
       fact('Current package', c.package) + fact('Expected package', c.expectedPackage) + fact('Notice period', c.noticePeriod) +
       fact('Source', [c.source, c.referredBy ? 'referred by ' + c.referredBy : ''].filter(Boolean).join(', ')) + fact('Found in', c.searchBatch) + fact('Added on', c.addedOn) + '</div>' +
-      (c.notes ? '<h4>Screening notes</h4><div class="notes">' + esc(c.notes) + '</div>' : '') +
       (exp(c).length ? '<h4>Work history and industries</h4><table class="hist"><tbody>' + exp(c).map(function (x) {
         return '<tr><td><b>' + esc(x.company) + '</b>' + (x.title ? '<div class="sub">' + esc(x.title) + '</div>' : '') + '</td><td>' + esc(x.industry || '') + '</td><td class="sub">' + esc([x.from, x.to].filter(Boolean).join(' to ')) + '</td></tr>';
       }).join('') + '</tbody></table>' : '') + '</details>' +

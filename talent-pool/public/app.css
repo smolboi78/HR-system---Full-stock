@@ -278,3 +278,7 @@ table.pool tr.fudue td{background:#FFF3F2}
 .glance .groles{grid-column:1 / -1}
 .glance .gpills{display:flex;flex-wrap:wrap;gap:6px}
 .glance .gpills .pill{white-space:normal;max-width:100%;line-height:1.35;border-radius:8px;overflow-wrap:anywhere}
+
+.sumblock{margin:0 0 12px}
+.sumblock .sub{margin-bottom:4px}
+.sumblock .notes{white-space:pre-wrap}
