@@ -103,6 +103,21 @@
     t.textContent = msg; t.className = 'show';
     clearTimeout(toast.h); toast.h = setTimeout(function () { t.className = ''; }, 3200);
   }
+  // File links: when signed in with the HR access key (no cookie), a plain link has no key, so fetch it with the key and open the file.
+  document.addEventListener('click', function (ev) {
+    var a = ev.target.closest && ev.target.closest('a[data-dl]');
+    if (!a || !adminKey()) return;
+    ev.preventDefault();
+    var w = window.open('', '_blank');
+    fetch('/api/files/' + a.dataset.dl, { headers: { 'x-access-key': adminKey() }, credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error('Could not open the file.');
+      return r.blob();
+    }).then(function (b) {
+      var u = URL.createObjectURL(b);
+      if (w) w.location.href = u; else { var l = document.createElement('a'); l.href = u; l.download = a.dataset.name || 'file'; l.click(); }
+      setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+    }).catch(function (e) { if (w) w.close(); toast(e.message); });
+  });
   function api(method, url, body) {
     var opts = { method: method, headers: {}, credentials: 'same-origin' };
     var k = adminKey();
@@ -728,11 +743,11 @@
     var ivHtml = d.interviews.length ? '<table class="hist"><tbody>' + d.interviews.map(function (i) {
       return '<tr><td><b>' + esc(fmtDate(i.date) || 'No date') + '</b><div class="sub">' + esc(i.roleTitle || '') + '</div></td><td>' + esc(i.interviewer || '') + (i.sheet ? '<div class="sub">' + esc(i.sheet) + '</div>' : '') + '</td>' +
         '<td>' + (i.techScore != null ? 'Technical ' + esc(scoreTxt(i.techScore, i.techMax)) + '<br>' : '') + (i.behScore != null ? 'Behavioral ' + esc(scoreTxt(i.behScore, i.behMax)) : '') + '</td>' +
-        '<td class="cmt">' + esc(i.comment || '') + (i.fileId ? '<div><a href="/api/files/' + esc(i.fileId) + '" target="_blank" rel="noopener">Report</a></div>' : '') + '</td>' +
+        '<td class="cmt">' + esc(i.comment || '') + (i.fileId ? '<div><a href="/api/files/' + esc(i.fileId) + '" data-dl="' + esc(i.fileId) + '" target="_blank" rel="noopener">Report</a></div>' : '') + '</td>' +
         (isHr() ? '<td><button class="link" data-ivdel="' + esc(i.id) + '">Delete</button></td>' : '') + '</tr>';
     }).join('') + '</tbody></table>' : '<div class="muted">No interviews recorded.</div>';
     var filesHtml = d.files.length ? d.files.map(function (f) {
-      return '<div class="filerow"><a href="/api/files/' + esc(f.id) + '" target="_blank" rel="noopener">' + esc(f.fileName) + '</a> <span class="pill">' + esc(f.kind === 'cv' ? 'CV' : f.kind === 'report' ? 'Interview report' : 'File') + '</span> <span class="sub">' + esc(fmtDate(f.uploadedAt)) + '</span>' +
+      return '<div class="filerow"><a href="/api/files/' + esc(f.id) + '" data-dl="' + esc(f.id) + '" data-name="' + esc(f.fileName) + '" target="_blank" rel="noopener">' + esc(f.fileName) + '</a> <span class="pill">' + esc(f.kind === 'cv' ? 'CV' : f.kind === 'report' ? 'Interview report' : 'File') + '</span> <span class="sub">' + esc(fmtDate(f.uploadedAt)) + '</span>' +
         (isHr() ? ' <button class="link" data-fdel="' + esc(f.id) + '">Delete</button>' : '') + '</div>';
     }).join('') : '<div class="muted">No files.</div>';
     var evs = d.events.filter(function (e) { return e.type !== 'import'; });
